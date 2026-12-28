@@ -38,3 +38,14 @@ scale slider {
     padding-left: 2px;
     padding-right: 2px;
 }
+
+#clock-button {
+    color: #f1f5f9;
+    font-weight: 600;
+    padding: 0 8px;
+    border-radius: 4px;
+}
+
+#clock-button:hover {
+    background-color: rgba(53, 185, 125, 0.18);
+}
