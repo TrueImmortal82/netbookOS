@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Сеть и SSH (Wi-Fi / IP)
-Comment=Доступные сети Wi-Fi, IP-адрес и SSH-сервер
+Name=SSH и IP (NetbookOS)
+Comment=Показать IP-адрес и управлять встроенным SSH-сервером
 Exec=/usr/local/bin/netbookos-network
-Icon=/usr/local/share/icons/netbookos-network.svg
+Icon=/usr/local/share/icons/netbookos-ssh.svg
 Terminal=false
-Categories=Network;Settings;
+Categories=Network;System;

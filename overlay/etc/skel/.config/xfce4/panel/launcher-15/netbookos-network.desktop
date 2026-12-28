@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Сеть и SSH
+Name=SSH и IP
 Exec=/usr/local/bin/netbookos-network
-Icon=/usr/local/share/icons/netbookos-network.svg
+Icon=/usr/local/share/icons/netbookos-ssh.svg
 Terminal=false
