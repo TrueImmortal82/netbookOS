@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
-  <circle cx="12" cy="12" r="8.5" stroke="#e2e8f0" stroke-width="1.8"/>
-  <ellipse cx="12" cy="12" rx="4" ry="8.5" stroke="#35b97d" stroke-width="1.6"/>
-  <line x1="3.8" y1="9.2" x2="20.2" y2="9.2" stroke="#e2e8f0" stroke-width="1.4"/>
-  <line x1="3.8" y1="14.8" x2="20.2" y2="14.8" stroke="#e2e8f0" stroke-width="1.4"/>
+  <rect x="3" y="15" width="3" height="5" rx="1" fill="#e2e8f0"/>
+  <rect x="8" y="12" width="3" height="8" rx="1" fill="#e2e8f0"/>
+  <rect x="13" y="8" width="3" height="12" rx="1" fill="#35b97d"/>
+  <rect x="18" y="4" width="3" height="16" rx="1" fill="#35b97d"/>
 </svg>
