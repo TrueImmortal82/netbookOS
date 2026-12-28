@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Lite Браузер
-Comment=Сверхлёгкий браузер без рекламы (20 МБ ОЗУ)
-Exec=/usr/local/bin/netbookos-lite-web
-Icon=web-browser
-Terminal=false
