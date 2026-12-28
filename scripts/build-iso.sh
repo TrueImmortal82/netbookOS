@@ -138,22 +138,22 @@ MENU COLOR tabmsg       37;40      #ff64748b #00000000 std
 LABEL netbookos
   MENU LABEL ^1. Start ${OS_NAME} (Live Work Desk)
   KERNEL /live/vmlinuz
-  APPEND initrd=/live/initrd boot=live components quiet splash mitigations=off loglevel=3 vt.global_cursor_default=0
+  APPEND initrd=/live/initrd boot=live components noprompt quiet splash mitigations=off loglevel=3 vt.global_cursor_default=0
 
 LABEL netbookos-safe
   MENU LABEL ^2. Start ${OS_NAME} (Safe Graphics)
   KERNEL /live/vmlinuz
-  APPEND initrd=/live/initrd boot=live components nomodeset mitigations=off
+  APPEND initrd=/live/initrd boot=live components noprompt nomodeset mitigations=off
 
 LABEL netbookos-toram
   MENU LABEL ^3. Start ${OS_NAME} (Load into RAM)
   KERNEL /live/vmlinuz
-  APPEND initrd=/live/initrd boot=live components toram quiet splash mitigations=off loglevel=3 vt.global_cursor_default=0
+  APPEND initrd=/live/initrd boot=live components noprompt toram quiet splash mitigations=off loglevel=3 vt.global_cursor_default=0
 
 LABEL netbookos-recovery
   MENU LABEL ^4. ${OS_NAME} Recovery (Keep Data)
   KERNEL /live/vmlinuz
-  APPEND initrd=/live/initrd boot=live components netbookos-recovery quiet splash mitigations=off loglevel=3 vt.global_cursor_default=0
+  APPEND initrd=/live/initrd boot=live components noprompt netbookos-recovery quiet splash mitigations=off loglevel=3 vt.global_cursor_default=0
 EOF
 
 xorriso -as mkisofs \

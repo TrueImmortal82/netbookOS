@@ -1,6 +1,6 @@
-[Allow netbook/sudo users to mount drives and manage NetworkManager]
+[Allow netbook/sudo users to mount drives, manage Wi-Fi, and power off/reboot]
 Identity=unix-group:sudo;unix-group:plugdev;unix-group:netdev
-Action=org.freedesktop.udisks2.filesystem-mount;org.freedesktop.udisks2.filesystem-mount-system;org.freedesktop.udisks2.eject-media;org.freedesktop.udisks2.power-off-drive;org.freedesktop.NetworkManager.*
+Action=org.freedesktop.udisks2.filesystem-mount;org.freedesktop.udisks2.filesystem-mount-system;org.freedesktop.udisks2.eject-media;org.freedesktop.udisks2.power-off-drive;org.freedesktop.NetworkManager.*;org.freedesktop.login1.power-off;org.freedesktop.login1.power-off-multiple-sessions;org.freedesktop.login1.reboot;org.freedesktop.login1.reboot-multiple-sessions;org.freedesktop.login1.suspend;org.freedesktop.login1.suspend-multiple-sessions
 ResultAny=yes
 ResultInactive=yes
 ResultActive=yes
