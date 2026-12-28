@@ -1,5 +1,8 @@
-// NetbookOS Firefox ESR turbo tuning for 32-bit Intel Atom + 2 GB RAM
+// NetbookOS Firefox ESR ultra-light tuning for 32-bit Intel Atom N270 + 2 GB RAM
+pref("fission.autostart", false);
 pref("dom.ipc.processCount", 1);
+pref("dom.ipc.processCount.webIsolated", 1);
+pref("browser.tabs.unloadOnLowMemory", true);
 pref("media.av1.enabled", false);
 pref("media.mediasource.webm.enabled", false);
 pref("media.webm.enabled", false);
@@ -12,10 +15,13 @@ pref("toolkit.cosmeticAnimations.enabled", false);
 pref("general.smoothScroll", false);
 pref("browser.cache.disk.enable", false);
 pref("browser.cache.memory.enable", true);
-pref("browser.cache.memory.capacity", 65536);
+pref("browser.cache.memory.capacity", 49152);
 pref("network.prefetch-next", false);
 pref("network.dns.disablePrefetch", true);
 pref("privacy.trackingprotection.enabled", true);
+pref("privacy.trackingprotection.socialtracking.enabled", true);
 pref("datareporting.healthreport.uploadEnabled", false);
 pref("toolkit.telemetry.enabled", false);
 pref("extensions.pocket.enabled", false);
+pref("browser.newtabpage.activity-stream.feeds.topsites", false);
+pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
