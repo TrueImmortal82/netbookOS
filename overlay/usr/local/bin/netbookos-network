@@ -199,7 +199,7 @@ class NetbookNetworkPopover(Gtk.Window):
         threading.Thread(target=self._scan_wifi, daemon=True).start()
 
     def _scan_wifi(self):
-        run_out(["nmcli", "dev", "wifi", "rescan"])
+        run_out(["sudo", "nmcli", "dev", "wifi", "rescan"])
         _, out = run_out(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"])
         nets, seen = [], set()
         for line in out.splitlines():
@@ -277,7 +277,10 @@ class NetbookNetworkPopover(Gtk.Window):
 
         self.status.set_text(f"Подключение к {ssid}...")
         def worker():
-            cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+            # Remove any stale incomplete profile before reconnecting with password
+            if pwd:
+                run_out(["sudo", "nmcli", "connection", "delete", ssid])
+            cmd = ["sudo", "nmcli", "dev", "wifi", "connect", ssid]
             if pwd:
                 cmd.extend(["password", pwd])
             rc, out = run_out(cmd)
