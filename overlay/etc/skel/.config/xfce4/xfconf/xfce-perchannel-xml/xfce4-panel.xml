@@ -21,6 +21,7 @@
         <value type="int" value="5"/>
         <value type="int" value="6"/>
         <value type="int" value="7"/>
+        <value type="int" value="13"/>
         <value type="int" value="8"/>
         <value type="int" value="9"/>
       </property>
@@ -67,6 +68,11 @@
       <property name="group-policy" type="uint" value="0"/>
     </property>
     <property name="plugin-7" type="string" value="power-manager-plugin"/>
+    <property name="plugin-13" type="string" value="launcher">
+      <property name="items" type="array">
+        <value type="string" value="netbookos-brightness.desktop"/>
+      </property>
+    </property>
     <property name="plugin-8" type="string" value="pulseaudio">
       <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
     </property>

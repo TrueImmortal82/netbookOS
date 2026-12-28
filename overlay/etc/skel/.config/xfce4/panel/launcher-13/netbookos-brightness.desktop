@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Яркость экрана
+Exec=/usr/local/bin/netbookos-brightness
+Icon=display-brightness-symbolic
+Terminal=false
