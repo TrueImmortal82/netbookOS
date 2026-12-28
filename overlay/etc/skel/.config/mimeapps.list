@@ -1,6 +1,14 @@
 [Default Applications]
 application/vnd.debian.binary-package=gdebi.desktop
 application/x-deb=gdebi.desktop
+application/zip=engrampa.desktop
+application/x-7z-compressed=engrampa.desktop
+application/vnd.rar=engrampa.desktop
+application/x-rar=engrampa.desktop
+application/x-tar=engrampa.desktop
+application/gzip=engrampa.desktop
+application/x-compressed-tar=engrampa.desktop
+application/x-xz-compressed-tar=engrampa.desktop
 text/html=firefox-esr.desktop
 x-scheme-handler/http=firefox-esr.desktop
 x-scheme-handler/https=firefox-esr.desktop
