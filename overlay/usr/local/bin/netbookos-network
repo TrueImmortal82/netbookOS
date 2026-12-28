@@ -1,21 +1,41 @@
 #!/usr/bin/env python3
 """
 NetbookOS Network & SSH Popover — sleek borderless native GTK3 tray popover (100% Russian).
-Anchored cleanly above the bottom-right panel, matching Arc-Dark + Mint (#35b97d) system style.
+Toggleable from panel icon, inline Wi-Fi password entry (no separate dialog / no focus-loss kill).
 """
 import getpass
+import os
+import signal
 import subprocess
+import sys
 import threading
 
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
+PID_FILE = f"/tmp/netbookos-network-{os.getuid()}.pid"
+
+# Toggle behavior: if already open, close it and exit cleanly
+if os.path.exists(PID_FILE):
+    try:
+        old_pid = int(open(PID_FILE).read().strip())
+        if old_pid != os.getpid():
+            os.kill(old_pid, signal.SIGTERM)
+            os.remove(PID_FILE)
+            sys.exit(0)
+    except Exception:
+        pass
+
+with open(PID_FILE, "w") as _f:
+    _f.write(str(os.getpid()))
+
 CSS = b"""
 window { background-color: #232a34; border: 1px solid #3a4454; border-radius: 10px; }
 .hdr { padding: 10px 14px 6px 14px; border-bottom: 1px solid #303a47; }
 .brand { color: #35b97d; font-weight: 700; font-size: 12px; }
 .card { background-color: #1c222a; border: 1px solid #2e3745; border-radius: 8px; padding: 8px 10px; margin: 8px 10px 4px 10px; }
+.pwd-card { background-color: #1a242c; border: 1px solid #35b97d; border-radius: 8px; padding: 8px 10px; margin: 4px 10px; }
 .sec-title { color: #94a3b8; font-weight: 700; font-size: 10px; letter-spacing: 0.5px; }
 .ip-val { color: #f1f5f9; font-family: monospace; font-weight: 700; font-size: 12px; }
 .ssh-cmd { color: #6ee7b7; font-family: monospace; font-size: 11px; }
@@ -23,6 +43,7 @@ window { background-color: #232a34; border: 1px solid #3a4454; border-radius: 10
 .wifi-row:hover { border-color: #35b97d; background-color: #262f3b; }
 .wname { color: #f1f5f9; font-weight: 600; font-size: 12px; }
 .wmeta { color: #94a3b8; font-size: 10px; }
+.pwd-entry { background-color: #11161d; color: #f1f5f9; border: 1px solid #3c4656; border-radius: 5px; padding: 4px 8px; font-size: 12px; }
 .btn-primary {
     background-image: none; background-color: #35b97d; color: #0a1f15;
     font-weight: 700; border: none; border-radius: 6px; padding: 3px 10px; font-size: 11px;
@@ -61,7 +82,7 @@ class NetbookNetworkPopover(Gtk.Window):
         self.set_resizable(False)
         self.set_keep_above(True)
         self.set_skip_taskbar_hint(True)
-        self.set_default_size(370, 410)
+        self.set_default_size(380, 430)
 
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS)
@@ -69,9 +90,9 @@ class NetbookNetworkPopover(Gtk.Window):
             Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-        self.in_dialog = False
         self.cur_ssh_cmd = ""
         self.updating_switch = False
+        self.pending_ssid = ""
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
@@ -126,6 +147,35 @@ class NetbookNetworkPopover(Gtk.Window):
         card.pack_start(ssh_row, False, False, 0)
         root.pack_start(card, False, False, 0)
 
+        # Inline password bar (hidden until a secured network is clicked)
+        self.pwd_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.pwd_card.get_style_context().add_class("pwd-card")
+        self.pwd_title = Gtk.Label(label="Пароль Wi-Fi:")
+        self.pwd_title.set_xalign(0)
+        self.pwd_title.get_style_context().add_class("wname")
+        self.pwd_card.pack_start(self.pwd_title, False, False, 0)
+
+        pwd_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.pwd_entry = Gtk.Entry()
+        self.pwd_entry.set_visibility(False)
+        self.pwd_entry.set_placeholder_text("Введите пароль...")
+        self.pwd_entry.get_style_context().add_class("pwd-entry")
+        self.pwd_entry.connect("activate", lambda w: self.submit_password())
+        pwd_row.pack_start(self.pwd_entry, True, True, 0)
+
+        ok_btn = Gtk.Button(label="Войти")
+        ok_btn.get_style_context().add_class("btn-primary")
+        ok_btn.connect("clicked", lambda w: self.submit_password())
+        pwd_row.pack_start(ok_btn, False, False, 0)
+
+        cancel_btn = Gtk.Button(label="×")
+        cancel_btn.get_style_context().add_class("btn-ghost")
+        cancel_btn.connect("clicked", lambda w: self.pwd_card.hide())
+        pwd_row.pack_start(cancel_btn, False, False, 0)
+
+        self.pwd_card.pack_start(pwd_row, False, False, 0)
+        root.pack_start(self.pwd_card, False, False, 0)
+
         # Section title
         sec = Gtk.Label(label="ДОСТУПНЫЕ СЕТИ WI-FI")
         sec.set_xalign(0)
@@ -144,24 +194,28 @@ class NetbookNetworkPopover(Gtk.Window):
 
         self.status = Gtk.Label(label="Сканирование...")
         self.status.set_xalign(0)
+        self.status.set_line_wrap(True)
         self.status.get_style_context().add_class("statusbar")
         root.pack_end(self.status, False, False, 0)
 
         self.connect("key-press-event", lambda w, e: self.destroy() if e.keyval == Gdk.KEY_Escape else None)
-        self.connect("focus-out-event", self.on_focus_out)
-        self.connect("destroy", Gtk.main_quit)
+        self.connect("destroy", self.on_close)
 
         display = Gdk.Display.get_default()
         mon = display.get_primary_monitor() or display.get_monitor(0)
         geom = mon.get_geometry()
-        self.move(geom.x + geom.width - 382, geom.y + geom.height - 446)
+        self.move(geom.x + geom.width - 392, geom.y + geom.height - 466)
         self.show_all()
+        self.pwd_card.hide()
         self.refresh_all()
 
-    def on_focus_out(self, widget, event):
-        if not self.in_dialog:
-            GLib.timeout_add(120, lambda: (self.destroy() if (not self.in_dialog and not self.is_active()) else None) or False)
-        return False
+    def on_close(self, widget):
+        try:
+            if os.path.exists(PID_FILE):
+                os.remove(PID_FILE)
+        except Exception:
+            pass
+        Gtk.main_quit()
 
     def copy_ssh(self):
         if self.cur_ssh_cmd:
@@ -246,53 +300,64 @@ class NetbookNetworkPopover(Gtk.Window):
                 btn = Gtk.Button(label="Подключить")
                 btn.get_style_context().add_class("btn-primary")
                 btn.set_valign(Gtk.Align.CENTER)
-                btn.connect("clicked", lambda w, s=ssid, sc=sec: self.connect_wifi(s, sc))
+                btn.connect("clicked", lambda w, s=ssid, sc=sec: self.on_click_wifi(s, sc))
                 row.pack_end(btn, False, False, 0)
 
             self.wifi_box.pack_start(row, False, False, 0)
         self.wifi_box.show_all()
         self.status.set_text(f"Доступных сетей: {len(nets)}")
 
-    def connect_wifi(self, ssid, sec):
-        pwd = ""
-        if sec != "Открытая":
-            self.in_dialog = True
-            dlg = Gtk.Dialog(title=f"Пароль: {ssid}", parent=self, flags=0)
-            dlg.add_buttons("Отмена", Gtk.ResponseType.CANCEL, "Подключить", Gtk.ResponseType.OK)
-            box = dlg.get_content_area()
-            box.set_margin_top(10); box.set_margin_bottom(10)
-            box.set_margin_start(12); box.set_margin_end(12)
-            ent = Gtk.Entry()
-            ent.set_visibility(False)
-            ent.set_placeholder_text("Пароль Wi-Fi...")
-            ent.connect("activate", lambda w: dlg.response(Gtk.ResponseType.OK))
-            box.add(ent)
-            dlg.show_all()
-            resp = dlg.run()
-            pwd = ent.get_text()
-            dlg.destroy()
-            self.in_dialog = False
-            if resp != Gtk.ResponseType.OK:
-                return
+    def on_click_wifi(self, ssid, sec):
+        if sec == "Открытая":
+            self.pwd_card.hide()
+            self.start_connect(ssid, "")
+        else:
+            self.pending_ssid = ssid
+            self.pwd_title.set_text(f"Пароль для «{ssid}»:")
+            self.pwd_entry.set_text("")
+            self.pwd_card.show_all()
+            self.pwd_entry.grab_focus()
 
-        self.status.set_text(f"Подключение к {ssid}...")
+    def submit_password(self):
+        ssid = self.pending_ssid
+        pwd = self.pwd_entry.get_text()
+        if not ssid:
+            return
+        self.pwd_card.hide()
+        self.start_connect(ssid, pwd)
+
+    def start_connect(self, ssid, pwd):
+        self.status.set_text(f"Подключение к «{ssid}»... подождите")
+
         def worker():
-            # Remove any stale incomplete profile before reconnecting with password
             if pwd:
                 run_out(["sudo", "nmcli", "connection", "delete", ssid])
             cmd = ["sudo", "nmcli", "dev", "wifi", "connect", ssid]
             if pwd:
                 cmd.extend(["password", pwd])
             rc, out = run_out(cmd)
+            # Fallback: explicit WPA-PSK profile creation if direct connect fails
+            if rc != 0 and pwd:
+                run_out(["sudo", "nmcli", "connection", "delete", ssid])
+                rc2, out2 = run_out([
+                    "sudo", "nmcli", "connection", "add",
+                    "type", "wifi", "con-name", ssid, "ssid", ssid,
+                    "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", pwd
+                ])
+                if rc2 == 0:
+                    rc, out = run_out(["sudo", "nmcli", "connection", "up", ssid])
+                else:
+                    out = out2 or out
             GLib.idle_add(self._after_connect, rc == 0, ssid, out)
-        threading.Thread(target=worker, daemon=True).start()
+
+        threading.Thread(target=worker, daemon=False).start()
 
     def _after_connect(self, ok, ssid, out):
         if ok:
-            self.status.set_text(f"Подключено к {ssid}")
+            self.status.set_text(f"✓ Подключено к «{ssid}»!")
             self.refresh_all()
         else:
-            self.status.set_text(f"Ошибка: {out[:65]}")
+            self.status.set_text(f"Ошибка: {out[:120]}")
 
 
 if __name__ == "__main__":
