@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=NetbookOS
+Description=Dark Mint animated boot splash for NetbookOS (Asus Eee PC)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/netbookos
+ScriptFile=/usr/share/plymouth/themes/netbookos/netbookos.script

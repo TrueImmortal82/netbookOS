@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Установить NetbookOS
+Comment=Установка NetbookOS на диск нетбука (1024x600)
+Exec=/usr/local/bin/netbookos-install
+Icon=system-software-install
+Terminal=false
+Categories=System;

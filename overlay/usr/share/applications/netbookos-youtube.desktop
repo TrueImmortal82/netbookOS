@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=YouTube Плеер (NetbookOS)
+Comment=Плавный просмотр YouTube на Atom через MPV + yt-dlp
+Exec=/usr/local/bin/netbookos-youtube
+Icon=multimedia-video-player
+Terminal=false
+Categories=AudioVideo;Video;Network;

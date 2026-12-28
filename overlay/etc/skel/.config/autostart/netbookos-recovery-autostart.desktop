@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=NetbookOS Recovery Autostart
+Exec=/bin/sh -c 'grep -qw netbookos-recovery /proc/cmdline && (sleep 2; /usr/local/bin/netbookos-install --repair)'
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

@@ -1,0 +1,19 @@
+#!/bin/sh
+# NetbookOS quick system info
+echo "========================================="
+echo "  NetbookOS (Asus Eee PC / i686)"
+echo "========================================="
+printf "Kernel  : %s\n" "$(uname -sr)"
+printf "Arch    : %s\n" "$(uname -m)"
+printf "CPU     : %s\n" "$(awk -F: '/model name/{print $2; exit}' /proc/cpuinfo | sed 's/^ //')"
+printf "Uptime  : %s\n" "$(uptime -p 2>/dev/null || uptime)"
+echo "-----------------------------------------"
+free -h
+echo "-----------------------------------------"
+if command -v zramctl >/dev/null 2>&1; then
+  zramctl 2>/dev/null || true
+fi
+if command -v acpi >/dev/null 2>&1; then
+  acpi -b 2>/dev/null || true
+fi
+echo "========================================="

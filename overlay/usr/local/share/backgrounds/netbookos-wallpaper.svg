@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 600" width="1024" height="600">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141c24"/>
+      <stop offset="55%" stop-color="#1b2a34"/>
+      <stop offset="100%" stop-color="#102924"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="35%" r="55%">
+      <stop offset="0%" stop-color="#35b97d" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#35b97d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="600" fill="url(#bg)"/>
+  <rect width="1024" height="600" fill="url(#glow)"/>
+  <g opacity="0.12" stroke="#6ee7b7" stroke-width="1" fill="none">
+    <circle cx="760" cy="240" r="140"/>
+    <circle cx="760" cy="240" r="220"/>
+    <circle cx="760" cy="240" r="300"/>
+  </g>
+  <g transform="translate(512, 290)" text-anchor="middle" font-family="Noto Sans, DejaVu Sans, sans-serif">
+    <text y="0" font-size="34" font-weight="600" letter-spacing="4" fill="#d1fae5" opacity="0.88">NetbookOS</text>
+    <text y="28" font-size="12" letter-spacing="3" fill="#6ee7b7" opacity="0.65">ASUS EEE PC  •  i686  •  WORK DESK</text>
+  </g>
+</svg>

@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""
+NetbookOS Software Store — sleek native GTK3 UI (Arc-Dark + Mint accent) for 1024x600.
+Curated categories, full Debian apt search, 1-click install/remove, and .deb file installer.
+"""
+import subprocess
+import threading
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk, Pango
+
+CATALOG = [
+    ("Интернет", "falkon", "Falkon", "Очень лёгкий и быстрый браузер для нетбука"),
+    ("Интернет", "thunderbird", "Thunderbird", "Почтовый клиент"),
+    ("Интернет", "transmission-gtk", "Transmission", "Лёгкий торрент-клиент"),
+    ("Интернет", "telegram-desktop", "Telegram", "Мессенджер Telegram"),
+    ("Офис", "libreoffice-writer", "LibreOffice Writer", "Текстовый редактор (.docx, .odt)"),
+    ("Офис", "libreoffice-calc", "LibreOffice Calc", "Электронные таблицы (.xlsx, .ods)"),
+    ("Офис", "libreoffice-impress", "LibreOffice Impress", "Презентации (.pptx)"),
+    ("Офис", "evince", "Evince PDF", "Быстрый просмотрщик PDF-документов"),
+    ("Медиа", "vlc", "VLC Player", "Универсальный видео- и аудиоплеер"),
+    ("Медиа", "gimp", "GIMP", "Графический редактор (аналог Photoshop)"),
+    ("Медиа", "audacious", "Audacious", "Лёгкий музыкальный плеер"),
+    ("Игры", "retroarch", "RetroArch", "Эмулятор ретро-консолей (NES/SNES/SEGA/PS1)"),
+    ("Игры", "dosbox", "DOSBox", "Запуск классических DOS-игр"),
+    ("Игры", "supertux", "SuperTux", "Классический 2D-платформер"),
+    ("Разработка", "build-essential", "GCC / Make", "Компиляторы C/C++ и инструменты сборки"),
+    ("Разработка", "python3-pip", "Python pip", "Менеджер пакетов Python"),
+    ("Разработка", "geany", "Geany", "Лёгкая IDE для кода"),
+    ("Система", "synaptic", "Synaptic", "Полный менеджер пакетов Debian"),
+    ("Система", "bleachbit", "BleachBit", "Очистка системы от временных файлов"),
+    ("Система", "wine32", "Wine (32-bit)", "Запуск старых Windows .exe программ"),
+]
+
+CSS = b"""
+window { background-color: #1c222a; }
+.topbar { background-color: #232a34; border-bottom: 1px solid #323b48; padding: 10px 14px; }
+.brand { color: #35b97d; font-weight: 700; font-size: 14px; }
+.search-entry {
+    background-color: #171c23; color: #e5e9f0; border: 1px solid #384252;
+    border-radius: 6px; padding: 5px 10px; font-size: 12px;
+}
+.search-entry:focus { border-color: #35b97d; }
+.btn-primary {
+    background-image: none; background-color: #35b97d; color: #0a1f15;
+    font-weight: 700; border: none; border-radius: 6px; padding: 5px 12px; font-size: 11px;
+}
+.btn-primary:hover { background-color: #2ea36e; }
+.btn-danger {
+    background-image: none; background-color: #d9534f; color: #ffffff;
+    font-weight: 700; border: none; border-radius: 6px; padding: 5px 12px; font-size: 11px;
+}
+.btn-secondary {
+    background-image: none; background-color: #2c3542; color: #e2e8f0;
+    border: 1px solid #3c4656; border-radius: 6px; padding: 5px 10px; font-size: 11px;
+}
+.catbar { background-color: #1f2630; border-bottom: 1px solid #2d3642; padding: 6px 14px; }
+.catbtn {
+    background-image: none; background-color: #28303c; color: #cbd5e1;
+    border: 1px solid #374151; border-radius: 14px; padding: 2px 10px; font-size: 11px;
+}
+.catbtn:checked { background-color: #35b97d; color: #0a1f15; border-color: #35b97d; font-weight: 700; }
+.app-row {
+    background-color: #242b35; border: 1px solid #303947; border-radius: 8px;
+    padding: 8px 12px; margin: 4px 12px;
+}
+.app-row:hover { border-color: #35b97d; background-color: #28313d; }
+.atitle { color: #f1f5f9; font-weight: 600; font-size: 12px; }
+.adesc { color: #94a3b8; font-size: 11px; }
+.statusbar { background-color: #232a34; border-top: 1px solid #323b48; color: #94a3b8; padding: 5px 14px; font-size: 11px; }
+"""
+
+
+def is_installed(pkg):
+    r = subprocess.run(["dpkg-query", "-W", "-f=${Status}", pkg], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return "install ok installed" in r.stdout
+
+
+class NetbookStore(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Магазин приложений — NetbookOS")
+        self.set_default_size(780, 480)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_icon_name("system-software-install")
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        self.active_cat = "Все"
+        self.cat_buttons = {}
+        self.busy = False
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.add(root)
+
+        # Top bar
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        top.get_style_context().add_class("topbar")
+        brand = Gtk.Label(label="🍃  Магазин NetbookOS")
+        brand.get_style_context().add_class("brand")
+        top.pack_start(brand, False, False, 4)
+
+        self.entry = Gtk.SearchEntry()
+        self.entry.set_placeholder_text("Поиск программ в каталоге и Debian...")
+        self.entry.get_style_context().add_class("search-entry")
+        self.entry.connect("activate", lambda w: self.on_search())
+        top.pack_start(self.entry, True, True, 0)
+
+        deb_btn = Gtk.Button(label="Установить .deb")
+        deb_btn.get_style_context().add_class("btn-primary")
+        deb_btn.connect("clicked", lambda w: self.install_deb())
+        top.pack_end(deb_btn, False, False, 0)
+
+        syn_btn = Gtk.Button(label="Synaptic")
+        syn_btn.get_style_context().add_class("btn-secondary")
+        syn_btn.connect("clicked", lambda w: subprocess.Popen(["sudo", "synaptic"]))
+        top.pack_end(syn_btn, False, False, 0)
+        root.pack_start(top, False, False, 0)
+
+        # Categories bar
+        catbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        catbar.get_style_context().add_class("catbar")
+        for c in ["Все", "Интернет", "Офис", "Медиа", "Игры", "Разработка", "Система"]:
+            btn = Gtk.ToggleButton(label=c)
+            btn.get_style_context().add_class("catbtn")
+            btn.set_active(c == self.active_cat)
+            btn.connect("toggled", self.on_cat_toggle, c)
+            self.cat_buttons[c] = btn
+            catbar.pack_start(btn, False, False, 0)
+
+        self.spinner = Gtk.Spinner()
+        catbar.pack_end(self.spinner, False, False, 4)
+        root.pack_start(catbar, False, False, 0)
+
+        # Scroll list
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.list_box.set_margin_top(6)
+        self.list_box.set_margin_bottom(6)
+        scroll.add(self.list_box)
+        root.pack_start(scroll, True, True, 0)
+
+        self.status = Gtk.Label(label="Готово  •  Выберите программу или нажмите «Установить .deb»")
+        self.status.set_xalign(0)
+        self.status.get_style_context().add_class("statusbar")
+        root.pack_end(self.status, False, False, 0)
+
+        self.connect("destroy", Gtk.main_quit)
+        self.render_list()
+        self.show_all()
+
+    def on_cat_toggle(self, widget, cat):
+        if widget.get_active():
+            self.active_cat = cat
+            for k, b in self.cat_buttons.items():
+                if k != cat and b.get_active():
+                    b.set_active(False)
+            self.entry.set_text("")
+            self.render_list()
+        elif self.active_cat == cat:
+            widget.set_active(True)
+
+    def clear_list(self):
+        for ch in self.list_box.get_children():
+            self.list_box.remove(ch)
+
+    def render_list(self, items=None):
+        self.clear_list()
+        rows = items if items is not None else [x for x in CATALOG if self.active_cat == "Все" or x[0] == self.active_cat]
+        if not rows:
+            lbl = Gtk.Label(label="Ничего не найдено.")
+            lbl.set_margin_top(40)
+            lbl.get_style_context().add_class("adesc")
+            self.list_box.pack_start(lbl, False, False, 0)
+            self.list_box.show_all()
+            return
+        for _, pkg, title, desc in rows:
+            inst = is_installed(pkg)
+            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            card.get_style_context().add_class("app-row")
+
+            info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t = Gtk.Label(label=f"{title}  ({pkg})")
+            t.set_xalign(0)
+            t.set_ellipsize(Pango.EllipsizeMode.END)
+            t.get_style_context().add_class("atitle")
+            d = Gtk.Label(label=desc)
+            d.set_xalign(0)
+            d.set_ellipsize(Pango.EllipsizeMode.END)
+            d.get_style_context().add_class("adesc")
+            info.pack_start(t, False, False, 0)
+            info.pack_start(d, False, False, 0)
+            card.pack_start(info, True, True, 0)
+
+            btn = Gtk.Button(label="Удалить" if inst else "Установить")
+            btn.get_style_context().add_class("btn-danger" if inst else "btn-primary")
+            btn.set_valign(Gtk.Align.CENTER)
+            btn.connect("clicked", lambda w, a=("remove" if inst else "install"), p=pkg: self.run_apt(a, p))
+            card.pack_end(btn, False, False, 0)
+
+            self.list_box.pack_start(card, False, False, 0)
+        self.list_box.show_all()
+
+    def on_search(self):
+        q = self.entry.get_text().strip().lower()
+        if not q:
+            self.render_list()
+            return
+        matches = [x for x in CATALOG if q in x[1].lower() or q in x[2].lower() or q in x[3].lower()]
+        if not matches:
+            self.status.set_text(f"Поиск «{q}» в репозитории Debian...")
+            r = subprocess.run(["apt-cache", "search", q], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            for line in r.stdout.splitlines()[:25]:
+                if " - " in line:
+                    pkg, desc = line.split(" - ", 1)
+                    matches.append(("Поиск", pkg.strip(), pkg.strip(), desc.strip()))
+        self.render_list(matches)
+        self.status.set_text(f"Найдено: {len(matches)}")
+
+    def install_deb(self):
+        dlg = Gtk.FileChooserDialog(
+            title="Выберите пакет .deb", parent=self, action=Gtk.FileChooserAction.OPEN
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter()
+        flt.set_name("Пакеты Debian (*.deb)")
+        flt.add_pattern("*.deb")
+        dlg.add_filter(flt)
+        if dlg.run() == Gtk.ResponseType.OK:
+            path = dlg.get_filename()
+            if path:
+                subprocess.Popen(["gdebi-gtk", path])
+        dlg.destroy()
+
+    def run_apt(self, action, pkg):
+        if self.busy:
+            return
+        self.busy = True
+        verb = "Установка" if action == "install" else "Удаление"
+        self.spinner.start()
+        self.status.set_text(f"{verb} {pkg}... подождите (требуется интернет)")
+
+        def worker():
+            try:
+                if action == "install":
+                    subprocess.run(["sudo", "apt-get", "update"], check=False)
+                    r = subprocess.run(
+                        ["sudo", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", pkg],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+                    )
+                else:
+                    r = subprocess.run(
+                        ["sudo", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y", pkg],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+                    )
+                ok = r.returncode == 0
+                tail = "\n".join(r.stdout.splitlines()[-8:])
+                GLib.idle_add(self.finish_apt, ok, verb, pkg, tail)
+            except Exception as exc:
+                GLib.idle_add(self.finish_apt, False, verb, pkg, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def finish_apt(self, ok, verb, pkg, tail):
+        self.busy = False
+        self.spinner.stop()
+        if ok:
+            self.status.set_text(f"Готово: {verb.lower()} {pkg} завершено.")
+            self.render_list()
+        else:
+            self.status.set_text(f"Ошибка при работе с {pkg}.")
+            dlg = Gtk.MessageDialog(
+                transient_for=self, flags=0, message_type=Gtk.MessageType.ERROR,
+                buttons=Gtk.ButtonsType.OK, text=f"{verb} {pkg} завершилось с ошибкой"
+            )
+            dlg.format_secondary_text(tail)
+            dlg.run()
+            dlg.destroy()
+
+
+if __name__ == "__main__":
+    NetbookStore()
+    Gtk.main()

@@ -1,0 +1,6 @@
+[Allow netbook/sudo users to mount internal and removable drives]
+Identity=unix-group:sudo;unix-group:plugdev
+Action=org.freedesktop.udisks2.filesystem-mount;org.freedesktop.udisks2.filesystem-mount-system;org.freedesktop.udisks2.eject-media;org.freedesktop.udisks2.power-off-drive
+ResultAny=yes
+ResultInactive=yes
+ResultActive=yes

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Терминал
+Comment=Командная строка
+Exec=xfce4-terminal
+Icon=utilities-terminal
+Terminal=false

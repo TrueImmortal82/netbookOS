@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=LibreOffice Writer
+Comment=Текстовый редактор (.docx, .odt)
+Exec=libreoffice --writer %U
+Icon=libreoffice-writer
+Terminal=false

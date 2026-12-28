@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""
+NetbookOS YouTube Player — sleek native GTK3 UI (Arc-Dark + Mint accent) for 1024x600.
+Plays smooth H.264 video (144p/240p/360p/480p or Audio) via yt-dlp + mpv on 32-bit Intel Atom.
+"""
+import json
+import subprocess
+import threading
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk, Pango
+
+QUALITY_FORMATS = [
+    ("144p", "best[height<=144][ext=mp4]/bestvideo[height<=144]+bestaudio/best[height<=144]/worst"),
+    ("240p", "best[height<=240][ext=mp4]/bestvideo[height<=240]+bestaudio/best[height<=240]/best"),
+    ("360p", "best[height<=360][ext=mp4]/bestvideo[height<=360][vcodec^=avc1]+bestaudio/best[height<=360]/best"),
+    ("480p", "best[height<=480][ext=mp4]/bestvideo[height<=480][vcodec^=avc1]+bestaudio/best[height<=480]/best"),
+    ("Звук", "bestaudio/best"),
+]
+
+CSS = b"""
+window { background-color: #1c222a; }
+.topbar { background-color: #232a34; border-bottom: 1px solid #323b48; padding: 10px 14px; }
+.brand { color: #35b97d; font-weight: 700; font-size: 14px; }
+.search-entry {
+    background-color: #171c23; color: #e5e9f0; border: 1px solid #384252;
+    border-radius: 6px; padding: 5px 10px; font-size: 12px;
+}
+.search-entry:focus { border-color: #35b97d; }
+.btn-primary {
+    background-image: none; background-color: #35b97d; color: #0a1f15;
+    font-weight: 700; border: none; border-radius: 6px; padding: 5px 14px;
+}
+.btn-primary:hover { background-color: #2ea36e; }
+.qbar { background-color: #1f2630; border-bottom: 1px solid #2d3642; padding: 6px 14px; }
+.qbtn {
+    background-image: none; background-color: #28303c; color: #cbd5e1;
+    border: 1px solid #374151; border-radius: 14px; padding: 2px 11px; font-size: 11px;
+}
+.qbtn:checked { background-color: #35b97d; color: #0a1f15; border-color: #35b97d; font-weight: 700; }
+.video-row {
+    background-color: #242b35; border: 1px solid #303947; border-radius: 8px;
+    padding: 8px 12px; margin: 4px 12px;
+}
+.video-row:hover { border-color: #35b97d; background-color: #28313d; }
+.vtitle { color: #f1f5f9; font-weight: 600; font-size: 12px; }
+.vmeta { color: #94a3b8; font-size: 11px; }
+.statusbar { background-color: #232a34; border-top: 1px solid #323b48; color: #94a3b8; padding: 5px 14px; font-size: 11px; }
+.hint { color: #94a3b8; font-size: 12px; }
+"""
+
+
+def fmt_dur(sec):
+    if not sec:
+        return "--:--"
+    sec = int(sec)
+    m, s = divmod(sec, 60)
+    h, m = divmod(m, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+class NetbookYouTube(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="YouTube — NetbookOS")
+        self.set_default_size(760, 470)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_icon_name("multimedia-video-player")
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        self.quality = "240p"
+        self.q_buttons = {}
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.add(root)
+
+        # Top search bar
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        top.get_style_context().add_class("topbar")
+        brand = Gtk.Label(label="▶  YouTube")
+        brand.get_style_context().add_class("brand")
+        top.pack_start(brand, False, False, 4)
+
+        self.entry = Gtk.SearchEntry()
+        self.entry.set_placeholder_text("Поиск видео или ссылка https://youtu.be/...")
+        self.entry.get_style_context().add_class("search-entry")
+        self.entry.connect("activate", lambda w: self.on_go())
+        top.pack_start(self.entry, True, True, 0)
+
+        go_btn = Gtk.Button(label="Найти")
+        go_btn.get_style_context().add_class("btn-primary")
+        go_btn.connect("clicked", lambda w: self.on_go())
+        top.pack_start(go_btn, False, False, 0)
+        root.pack_start(top, False, False, 0)
+
+        # Quality pill bar
+        qbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        qbar.get_style_context().add_class("qbar")
+        qlbl = Gtk.Label(label="Качество:")
+        qlbl.get_style_context().add_class("vmeta")
+        qbar.pack_start(qlbl, False, False, 2)
+
+        for name, _ in QUALITY_FORMATS:
+            btn = Gtk.ToggleButton(label=name)
+            btn.get_style_context().add_class("qbtn")
+            btn.set_active(name == self.quality)
+            btn.connect("toggled", self.on_quality_toggle, name)
+            self.q_buttons[name] = btn
+            qbar.pack_start(btn, False, False, 0)
+
+        self.spinner = Gtk.Spinner()
+        qbar.pack_end(self.spinner, False, False, 4)
+        root.pack_start(qbar, False, False, 0)
+
+        # Scrollable results list
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.list_box.set_margin_top(6)
+        self.list_box.set_margin_bottom(6)
+        scroll.add(self.list_box)
+        root.pack_start(scroll, True, True, 0)
+
+        self.show_hint(
+            "Введите запрос или вставьте ссылку на YouTube.\n"
+            "Для Intel Atom лучше всего подходят 144p, 240p и 360p.\n"
+            "В плеере MPV: F — полный экран, Пробел — пауза, ← / → — перемотка."
+        )
+
+        # Status bar
+        self.status = Gtk.Label(label="Готово  •  Режим 240p (оптимально для Atom)")
+        self.status.set_xalign(0)
+        self.status.get_style_context().add_class("statusbar")
+        root.pack_end(self.status, False, False, 0)
+
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+        self.entry.grab_focus()
+
+    def on_quality_toggle(self, widget, name):
+        if widget.get_active():
+            self.quality = name
+            for k, b in self.q_buttons.items():
+                if k != name and b.get_active():
+                    b.set_active(False)
+            self.status.set_text(f"Выбрано качество: {name}")
+        elif self.quality == name:
+            widget.set_active(True)
+
+    def clear_list(self):
+        for child in self.list_box.get_children():
+            self.list_box.remove(child)
+
+    def show_hint(self, text):
+        self.clear_list()
+        lbl = Gtk.Label(label=text)
+        lbl.set_justify(Gtk.Justification.CENTER)
+        lbl.set_margin_top(70)
+        lbl.get_style_context().add_class("hint")
+        self.list_box.pack_start(lbl, False, False, 0)
+        self.list_box.show_all()
+
+    def on_go(self):
+        q = self.entry.get_text().strip()
+        if not q:
+            return
+        if q.startswith(("http://", "https://")):
+            self.play_url(q, q)
+            return
+        self.status.set_text(f"Поиск «{q}» на YouTube...")
+        self.spinner.start()
+        self.show_hint("Идёт поиск...")
+        threading.Thread(target=self._search_worker, args=(q,), daemon=True).start()
+
+    def _search_worker(self, q):
+        try:
+            r = subprocess.run(
+                ["yt-dlp", "--flat-playlist", "--dump-single-json", f"ytsearch12:{q}"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30
+            )
+            if r.returncode != 0:
+                GLib.idle_add(self._on_error, r.stderr.strip() or "Ошибка yt-dlp")
+                return
+            entries = json.loads(r.stdout).get("entries", [])
+            GLib.idle_add(self._render_results, entries)
+        except Exception as exc:
+            GLib.idle_add(self._on_error, str(exc))
+
+    def _on_error(self, msg):
+        self.spinner.stop()
+        self.status.set_text("Ошибка поиска (проверьте интернет).")
+        self.show_hint(f"Не удалось выполнить поиск:\n{msg[:260]}")
+
+    def _render_results(self, entries):
+        self.spinner.stop()
+        self.clear_list()
+        if not entries:
+            self.show_hint("Ничего не найдено.")
+            self.status.set_text("Ничего не найдено.")
+            return
+        for item in entries:
+            title = item.get("title") or "Без названия"
+            chan = item.get("channel") or item.get("uploader") or ""
+            dur = fmt_dur(item.get("duration"))
+            vid = item.get("id") or ""
+            url = item.get("url") or (f"https://www.youtube.com/watch?v={vid}" if vid else "")
+            if not url.startswith("http"):
+                url = f"https://www.youtube.com/watch?v={url}"
+
+            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            card.get_style_context().add_class("video-row")
+
+            info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t_lbl = Gtk.Label(label=title)
+            t_lbl.set_xalign(0)
+            t_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            t_lbl.get_style_context().add_class("vtitle")
+
+            m_lbl = Gtk.Label(label=f"{chan}  •  {dur}")
+            m_lbl.set_xalign(0)
+            m_lbl.get_style_context().add_class("vmeta")
+
+            info.pack_start(t_lbl, False, False, 0)
+            info.pack_start(m_lbl, False, False, 0)
+            card.pack_start(info, True, True, 0)
+
+            play_btn = Gtk.Button(label="▶ Смотреть")
+            play_btn.get_style_context().add_class("btn-primary")
+            play_btn.set_valign(Gtk.Align.CENTER)
+            play_btn.connect("clicked", lambda w, u=url, t=title: self.play_url(u, t))
+            card.pack_end(play_btn, False, False, 0)
+
+            self.list_box.pack_start(card, False, False, 0)
+
+        self.list_box.show_all()
+        self.status.set_text(f"Найдено видео: {len(entries)}  •  Качество: {self.quality}")
+
+    def play_url(self, url, title):
+        fmt = dict(QUALITY_FORMATS)[self.quality]
+        self.status.set_text(f"Запуск в MPV ({self.quality}): {title[:55]}")
+        cmd = [
+            "mpv",
+            f"--ytdl-format={fmt}",
+            "--ytdl-raw-options=no-check-certificates=",
+            "--cache=yes",
+            "--demuxer-max-bytes=24M",
+            "--framedrop=vo",
+            "--vo=x11",
+        ]
+        if self.quality == "Звук":
+            cmd.extend(["--no-video", "--force-window=yes"])
+        cmd.append(url)
+        subprocess.Popen(cmd)
+
+
+if __name__ == "__main__":
+    NetbookYouTube()
+    Gtk.main()

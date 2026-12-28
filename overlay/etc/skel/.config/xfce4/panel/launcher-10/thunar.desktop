@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Файлы
+Exec=thunar %F
+Icon=system-file-manager
+Terminal=false

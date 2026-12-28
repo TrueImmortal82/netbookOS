@@ -1,0 +1,40 @@
+# Work, coding & terminal
+geany
+mousepad
+neovim
+nano
+tmux
+mc
+git
+openssh-client
+python3
+htop
+curl
+wget
+
+# Office (Word / Excel / PowerPoint compatible, Russian UI)
+libreoffice-writer
+libreoffice-calc
+libreoffice-impress
+libreoffice-gtk3
+libreoffice-l10n-ru
+
+# App Store & 1-click .deb installer (like .exe in Windows)
+gdebi
+synaptic
+
+# Web, media & utilities
+firefox-esr
+mpv
+ffmpeg
+audacious
+ristretto
+xarchiver
+unzip
+zip
+gparted
+
+# Optional extras (uncomment to include in ISO):
+# falkon
+# retroarch
+# build-essential

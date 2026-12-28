@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=YouTube Плеер
+Comment=Плавный YouTube на Atom (144p–480p)
+Exec=/usr/local/bin/netbookos-youtube
+Icon=multimedia-video-player
+Terminal=false

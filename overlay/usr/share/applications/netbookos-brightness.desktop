@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Яркость экрана
+Comment=Регулятор яркости подсветки нетбука
+Exec=/usr/local/bin/netbookos-brightness
+Icon=display-brightness
+Terminal=false
+Categories=Settings;HardwareSettings;

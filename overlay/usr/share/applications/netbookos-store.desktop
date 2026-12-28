@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Магазин приложений NetbookOS
+Comment=Установка программ и .deb пакетов в один клик
+Exec=/usr/local/bin/netbookos-store
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;

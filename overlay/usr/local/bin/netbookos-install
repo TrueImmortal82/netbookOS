@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""
+NetbookOS Graphical Installer & Recovery Tool — compact 640x440 UI for 1024x600 screens.
+Modes:
+  - Clean Install: MBR + ext4 + copy OS + GRUB BIOS
+  - Recovery / Repair (--repair): fsck + restore system files + repair GRUB WITHOUT touching /home, Wi-Fi, users, or settings.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+if os.geteuid() != 0:
+    os.execvp("sudo", ["sudo", "-E", sys.executable, os.path.abspath(__file__), *sys.argv[1:]])
+
+BG = "#1e242c"
+CARD = "#262d37"
+FG = "#e5e9f0"
+MUTED = "#94a3b8"
+ACCENT = "#35b97d"
+ACCENT_FG = "#0b1f16"
+WARN = "#e5a93c"
+DANGER = "#e05d5d"
+
+
+def run_cmd(cmd, check=True):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=check)
+
+
+def get_live_disk():
+    try:
+        src = run_cmd(["findmnt", "-no", "SOURCE", "/run/live/medium"], check=False).stdout.strip()
+        if not src:
+            return ""
+        res = run_cmd(["lsblk", "-J", "-s", "-no", "NAME,TYPE", src], check=False)
+        if res.returncode == 0 and res.stdout.strip():
+            data = json.loads(res.stdout)
+
+            def find_disk(nodes):
+                for n in nodes:
+                    if n.get("type") == "disk":
+                        return f"/dev/{n['name']}"
+                    found = find_disk(n.get("children", []))
+                    if found:
+                        return found
+                return ""
+
+            disk = find_disk(data.get("blockdevices", []))
+            if disk:
+                return disk
+        pk = run_cmd(["lsblk", "-no", "PKNAME", src], check=False).stdout.strip()
+        return f"/dev/{pk}" if pk else re.sub(r"p?\d+$", "", src)
+    except Exception:
+        return ""
+
+
+def list_target_disks():
+    live_disk = get_live_disk()
+    res = run_cmd(["lsblk", "-J", "-dnpo", "NAME,SIZE,MODEL,TYPE,TRAN"], check=False)
+    disks = []
+    if res.returncode != 0 or not res.stdout.strip():
+        return disks
+    try:
+        data = json.loads(res.stdout)
+    except Exception:
+        return disks
+    for dev in data.get("blockdevices", []):
+        name = dev.get("name") or ""
+        size = dev.get("size") or "?"
+        model = (dev.get("model") or "Disk").strip()
+        dtype = dev.get("type") or ""
+        tran = (dev.get("tran") or "").upper()
+        if dtype != "disk" or name.startswith(("/dev/loop", "/dev/zram", "/dev/sr")):
+            continue
+        if live_disk and name == live_disk:
+            continue
+        bus = f" [{tran}]" if tran else ""
+        disks.append((name, f"{name}  —  {size}  ({model}){bus}"))
+    return disks
+
+
+def list_repair_partitions():
+    live_disk = get_live_disk()
+    res = run_cmd(["lsblk", "-J", "-pn", "-o", "NAME,SIZE,FSTYPE,LABEL,TYPE,PKNAME"], check=False)
+    parts = []
+    if res.returncode != 0 or not res.stdout.strip():
+        return parts
+    try:
+        data = json.loads(res.stdout)
+    except Exception:
+        return parts
+
+    def walk(nodes):
+        for n in nodes:
+            name = n.get("name") or ""
+            fstype = (n.get("fstype") or "").lower()
+            dtype = n.get("type") or ""
+            pk = n.get("pkname") or ""
+            parent_disk = f"/dev/{pk}" if pk and not pk.startswith("/dev/") else pk
+            if dtype == "part" and fstype in ("ext4", "ext3", "btrfs"):
+                if not (live_disk and parent_disk == live_disk):
+                    size = n.get("size") or "?"
+                    lbl = n.get("label") or "Linux"
+                    parts.append((name, parent_disk or re.sub(r"p?\d+$", "", name), f"{name}  —  {size}  [{fstype}] ({lbl})"))
+            walk(n.get("children", []))
+
+    walk(data.get("blockdevices", []))
+    return parts
+
+
+class NetbookInstaller(tk.Tk):
+    def __init__(self, start_repair=False):
+        super().__init__()
+        self.title("Установка и восстановление NetbookOS")
+        self.geometry("640x440")
+        self.resizable(False, False)
+        self.configure(bg=BG)
+
+        self.update_idletasks()
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        x = max(0, (sw - 640) // 2)
+        y = max(0, (sh - 440) // 2 - 14)
+        self.geometry(f"640x440+{x}+{y}")
+
+        self.mode = tk.StringVar(value="repair" if start_repair else "install")
+        self.disks = list_target_disks()
+        self.repair_parts = list_repair_partitions()
+
+        self.selected_disk = tk.StringVar(value=self.disks[0][0] if self.disks else "")
+        self.selected_part = tk.StringVar(value=self.repair_parts[0][0] if self.repair_parts else "")
+        self.hostname_var = tk.StringVar(value="netbookos")
+        self.username_var = tk.StringVar(value="netbook")
+        self.password_var = tk.StringVar(value="netbook")
+
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure("TProgressbar", troughcolor=CARD, background=ACCENT, bordercolor=CARD)
+
+        self.container = tk.Frame(self, bg=BG)
+        self.container.pack(fill="both", expand=True, padx=16, pady=12)
+        self.show_step1()
+
+    def clear(self):
+        for w in self.container.winfo_children():
+            w.destroy()
+
+    def header(self, title, subtitle):
+        tk.Label(self.container, text=title, bg=BG, fg=ACCENT, font=("Noto Sans", 13, "bold")).pack(anchor="w")
+        tk.Label(self.container, text=subtitle, bg=BG, fg=MUTED, font=("Noto Sans", 9)).pack(anchor="w", pady=(2, 8))
+
+    def show_step1(self):
+        self.clear()
+        is_repair = self.mode.get() == "repair"
+        if is_repair:
+            self.header("Восстановление NetbookOS", "Чинит систему, ядро и GRUB без удаления /home, файлов и настроек")
+        else:
+            self.header("Установка NetbookOS на диск", "Выберите внутренний диск Asus Eee PC и параметры пользователя")
+
+        # Mode switcher bar
+        mode_bar = tk.Frame(self.container, bg=BG)
+        mode_bar.pack(fill="x", pady=(0, 8))
+        tk.Radiobutton(
+            mode_bar, text="Чистая установка", variable=self.mode, value="install",
+            command=self.show_step1, bg=CARD, fg=FG, selectcolor=BG,
+            activebackground=CARD, activeforeground=ACCENT, padx=10, pady=4, font=("Noto Sans", 9, "bold")
+        ).pack(side="left", padx=(0, 8))
+        tk.Radiobutton(
+            mode_bar, text="Восстановление (сохранить данные)", variable=self.mode, value="repair",
+            command=self.show_step1, bg=CARD, fg=ACCENT, selectcolor=BG,
+            activebackground=CARD, activeforeground=ACCENT, padx=10, pady=4, font=("Noto Sans", 9, "bold")
+        ).pack(side="left")
+
+        if is_repair:
+            card = tk.Frame(self.container, bg=CARD, padx=12, pady=10)
+            card.pack(fill="x", pady=(0, 8))
+            tk.Label(card, text="Выберите установленный раздел NetbookOS (ext4):", bg=CARD, fg=FG, font=("Noto Sans", 9, "bold")).pack(anchor="w")
+            if not self.repair_parts:
+                tk.Label(card, text="Не найдено Linux-разделов (ext4) для восстановления.", bg=CARD, fg=WARN, font=("Noto Sans", 9)).pack(anchor="w", pady=6)
+            else:
+                for part, _, label in self.repair_parts:
+                    tk.Radiobutton(
+                        card, text=label, variable=self.selected_part, value=part,
+                        bg=CARD, fg=FG, selectcolor=BG, activebackground=CARD, activeforeground=ACCENT,
+                        font=("Noto Sans", 9), anchor="w"
+                    ).pack(fill="x", pady=2)
+
+            info = tk.Frame(self.container, bg=CARD, padx=12, pady=10)
+            info.pack(fill="x", pady=(0, 8))
+            tk.Label(
+                info,
+                text="Что сохранится:\n"
+                     "  • Все файлы в /home (Документы, Загрузки, Проекты)\n"
+                     "  • Настройки рабочего стола, браузера, программ и пароли Wi-Fi\n"
+                     "  • Учётные записи пользователей и /etc/fstab\n"
+                     "Что восстановится: системные файлы, ядро Linux и загрузчик GRUB.",
+                bg=CARD, fg=MUTED, justify="left", font=("Noto Sans", 8)
+            ).pack(anchor="w")
+
+            btns = tk.Frame(self.container, bg=BG)
+            btns.pack(fill="x", side="bottom")
+            tk.Button(btns, text="Обновить", command=self.refresh_all, bg=CARD, fg=FG, relief="flat", padx=10, pady=5).pack(side="left")
+            tk.Button(btns, text="Закрыть", command=self.destroy, bg=CARD, fg=FG, relief="flat", padx=12, pady=5).pack(side="right", padx=(8, 0))
+            go_btn = tk.Button(btns, text="Восстановить систему →", command=self.confirm_repair, bg=ACCENT, fg=ACCENT_FG, font=("Noto Sans", 9, "bold"), relief="flat", padx=14, pady=5)
+            go_btn.pack(side="right")
+            if not self.repair_parts:
+                go_btn.configure(state="disabled")
+        else:
+            card = tk.Frame(self.container, bg=CARD, padx=12, pady=8)
+            card.pack(fill="x", pady=(0, 8))
+            tk.Label(card, text="Целевой диск (все данные на нём будут удалены):", bg=CARD, fg=FG, font=("Noto Sans", 9, "bold")).pack(anchor="w")
+            if not self.disks:
+                tk.Label(card, text="Не найдено доступных дисков (кроме Live-флешки).", bg=CARD, fg=DANGER, font=("Noto Sans", 9)).pack(anchor="w", pady=6)
+            else:
+                for dev, label in self.disks:
+                    tk.Radiobutton(
+                        card, text=label, variable=self.selected_disk, value=dev,
+                        bg=CARD, fg=FG, selectcolor=BG, activebackground=CARD, activeforeground=ACCENT,
+                        font=("Noto Sans", 9), anchor="w"
+                    ).pack(fill="x", pady=2)
+
+            form = tk.Frame(self.container, bg=CARD, padx=12, pady=8)
+            form.pack(fill="x", pady=(0, 8))
+            fields = [
+                ("Имя компьютера:", self.hostname_var, False),
+                ("Имя пользователя:", self.username_var, False),
+                ("Пароль:", self.password_var, True),
+            ]
+            for row, (lbl, var, secret) in enumerate(fields):
+                tk.Label(form, text=lbl, bg=CARD, fg=FG, font=("Noto Sans", 9)).grid(row=row, column=0, sticky="w", pady=3, padx=(0, 10))
+                ent = tk.Entry(form, textvariable=var, show="•" if secret else "", bg=BG, fg=FG, insertbackground=FG, relief="flat", width=30, font=("Noto Sans", 9))
+                ent.grid(row=row, column=1, sticky="w", pady=3, ipady=2)
+
+            btns = tk.Frame(self.container, bg=BG)
+            btns.pack(fill="x", side="bottom")
+            tk.Button(btns, text="Обновить диски", command=self.refresh_all, bg=CARD, fg=FG, relief="flat", padx=10, pady=5).pack(side="left")
+            tk.Button(btns, text="Закрыть", command=self.destroy, bg=CARD, fg=FG, relief="flat", padx=12, pady=5).pack(side="right", padx=(8, 0))
+            install_btn = tk.Button(btns, text="Установить NetbookOS →", command=self.confirm_install, bg=ACCENT, fg=ACCENT_FG, font=("Noto Sans", 9, "bold"), relief="flat", padx=14, pady=5)
+            install_btn.pack(side="right")
+            if not self.disks:
+                install_btn.configure(state="disabled")
+
+    def refresh_all(self):
+        self.disks = list_target_disks()
+        self.repair_parts = list_repair_partitions()
+        self.selected_disk.set(self.disks[0][0] if self.disks else "")
+        self.selected_part.set(self.repair_parts[0][0] if self.repair_parts else "")
+        self.show_step1()
+
+    def _setup_progress_ui(self, title, subtitle):
+        self.clear()
+        self.header(title, subtitle)
+        self.status_lbl = tk.Label(self.container, text="Подготовка...", bg=BG, fg=FG, font=("Noto Sans", 9, "bold"))
+        self.status_lbl.pack(anchor="w", pady=(0, 6))
+        self.progress = ttk.Progressbar(self.container, mode="determinate", maximum=100)
+        self.progress.pack(fill="x", pady=(0, 8))
+        self.log_box = tk.Text(self.container, bg="#14181f", fg="#cbd5e1", font=("DejaVu Sans Mono", 8), height=14, relief="flat", state="disabled")
+        self.log_box.pack(fill="both", expand=True)
+
+    def log(self, msg, pct=None, status=None):
+        def _ui():
+            if status is not None:
+                self.status_lbl.config(text=status)
+            if pct is not None:
+                self.progress["value"] = pct
+            self.log_box.configure(state="normal")
+            self.log_box.insert("end", msg + "\n")
+            self.log_box.see("end")
+            self.log_box.configure(state="disabled")
+        self.after(0, _ui)
+
+    def confirm_repair(self):
+        part = self.selected_part.get().strip()
+        if not part:
+            messagebox.showerror("Ошибка", "Выберите раздел для восстановления.")
+            return
+        parent_disk = next((p[1] for p in self.repair_parts if p[0] == part), re.sub(r"p?\d+$", "", part))
+        ok = messagebox.askyesno(
+            "Подтверждение восстановления",
+            f"Восстановить системные файлы и GRUB на разделе {part} (диск {parent_disk})?\n\n"
+            f"Ваши файлы в /home, Wi-Fi и настройки НЕ будут удалены."
+        )
+        if ok:
+            self._setup_progress_ui("Восстановление NetbookOS...", f"Раздел: {part}  •  Данные в /home сохраняются")
+            threading.Thread(target=self._repair_worker, args=(part, parent_disk), daemon=True).start()
+
+    def _repair_worker(self, part, parent_disk):
+        target = "/mnt/netbookos-target"
+        try:
+            self.log(f"[1/5] Проверка файловой системы {part}...", 10, "Проверка файловой системы...")
+            subprocess.run(["umount", "-lf", part], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            fsck = run_cmd(["e2fsck", "-p", part], check=False)
+            if fsck.stdout.strip():
+                self.log(fsck.stdout.strip())
+
+            os.makedirs(target, exist_ok=True)
+            run_cmd(["mount", part, target])
+
+            self.log("[2/5] Обновление системных файлов (сохраняем /home, Wi-Fi, пользователей)...", 30, "Восстановление системных файлов...")
+            rsync_cmd = [
+                "rsync", "-aAX",
+                "--exclude=/dev/*", "--exclude=/proc/*", "--exclude=/sys/*",
+                "--exclude=/tmp/*", "--exclude=/run/*", "--exclude=/mnt/*",
+                "--exclude=/media/*", "--exclude=/lost+found", "--exclude=/live/*",
+                "--exclude=/home/*", "--exclude=/root/*",
+                "--exclude=/etc/fstab", "--exclude=/etc/hostname", "--exclude=/etc/hosts",
+                "--exclude=/etc/passwd", "--exclude=/etc/shadow", "--exclude=/etc/group",
+                "--exclude=/etc/gshadow", "--exclude=/etc/subuid", "--exclude=/etc/subgid",
+                "--exclude=/etc/timezone", "--exclude=/etc/localtime",
+                "--exclude=/etc/NetworkManager/system-connections/*",
+                "--exclude=/etc/lightdm/lightdm.conf.d/50-netbookos.conf",
+                "--exclude=/var/log/*",
+                "/", target
+            ]
+            run_cmd(rsync_cmd)
+
+            self.log(f"[3/5] Восстановление загрузчика GRUB на {parent_disk}...", 75, "Восстановление GRUB...")
+            for d in ("dev", "dev/pts", "proc", "sys"):
+                os.makedirs(f"{target}/{d}", exist_ok=True)
+                run_cmd(["mount", "--bind", f"/{d}", f"{target}/{d}"])
+
+            run_cmd(["chroot", target, "grub-install", "--target=i386-pc", "--recheck", parent_disk])
+            run_cmd(["chroot", target, "update-grub"])
+
+            self.log("[4/5] Обновление initramfs...", 90, "Обновление initramfs...")
+            run_cmd(["chroot", target, "update-initramfs", "-u", "-k", "all"], check=False)
+
+            self.log("[5/5] Размонтирование...", 96, "Завершение...")
+            for d in ("dev/pts", "dev", "proc", "sys"):
+                subprocess.run(["umount", "-lf", f"{target}/{d}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["umount", "-lf", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            self.log("ГОТОВО! Система восстановлена, все данные и настройки сохранены.", 100, "Восстановление завершено!")
+            self.after(0, self.show_done)
+        except Exception as exc:
+            self.log(f"ОШИБКА: {exc}", status="Ошибка восстановления")
+            for d in ("dev/pts", "dev", "proc", "sys"):
+                subprocess.run(["umount", "-lf", f"{target}/{d}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["umount", "-lf", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.after(0, lambda: messagebox.showerror("Ошибка восстановления", str(exc)))
+
+    def confirm_install(self):
+        disk = self.selected_disk.get().strip()
+        user = self.username_var.get().strip()
+        host = self.hostname_var.get().strip()
+        pwd = self.password_var.get()
+
+        if not disk:
+            messagebox.showerror("Ошибка", "Выберите диск для установки.")
+            return
+        if not re.match(r"^[a-z][a-z0-9_-]{1,20}$", user):
+            messagebox.showerror("Ошибка", "Имя пользователя: только строчные латинские буквы и цифры.")
+            return
+        if not re.match(r"^[a-zA-Z0-9-]{1,32}$", host):
+            messagebox.showerror("Ошибка", "Некорректное имя компьютера.")
+            return
+        if not pwd:
+            messagebox.showerror("Ошибка", "Введите пароль.")
+            return
+
+        ok = messagebox.askyesno(
+            "Подтверждение",
+            f"Диск {disk} будет ПОЛНОСТЬЮ очищен (MBR + ext4 + GRUB BIOS).\n\nПродолжить установку NetbookOS?"
+        )
+        if ok:
+            self._setup_progress_ui("Установка NetbookOS...", f"Целевой диск: {disk}  •  Не выключайте нетбук")
+            threading.Thread(target=self._install_worker, args=(disk, host, user, pwd), daemon=True).start()
+
+    def _install_worker(self, disk, host, user, pwd):
+        target = "/mnt/netbookos-target"
+        part = f"{disk}p1" if re.search(r"(mmcblk|nvme)\d+$", disk) else f"{disk}1"
+        try:
+            self.log(f"[1/6] Разметка диска {disk} (MBR + ext4)...", 10, "Разметка диска...")
+            subprocess.run(["umount", "-lf", part], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            run_cmd(["wipefs", "-a", disk])
+            run_cmd(["parted", "-s", disk, "mklabel", "msdos", "mkpart", "primary", "ext4", "1MiB", "100%", "set", "1", "boot", "on"])
+            run_cmd(["partprobe", disk], check=False)
+
+            self.log(f"[2/6] Форматирование {part} в ext4...", 20, "Форматирование раздела...")
+            run_cmd(["mkfs.ext4", "-F", "-L", "NetbookOS", part])
+
+            os.makedirs(target, exist_ok=True)
+            run_cmd(["mount", part, target])
+
+            self.log("[3/6] Копирование файлов NetbookOS (займёт 2–4 минуты)...", 35, "Копирование системы...")
+            rsync_cmd = [
+                "rsync", "-aAX",
+                "--exclude=/dev/*", "--exclude=/proc/*", "--exclude=/sys/*",
+                "--exclude=/tmp/*", "--exclude=/run/*", "--exclude=/mnt/*",
+                "--exclude=/media/*", "--exclude=/lost+found", "--exclude=/live/*",
+                "/", target
+            ]
+            run_cmd(rsync_cmd)
+
+            self.log("[4/6] Настройка fstab, хоста и пользователя...", 75, "Настройка системы...")
+            uuid = run_cmd(["blkid", "-s", "UUID", "-o", "value", part]).stdout.strip()
+            with open(f"{target}/etc/fstab", "w") as f:
+                f.write("# NetbookOS /etc/fstab\n")
+                f.write(f"UUID={uuid}  /  ext4  errors=remount-ro,noatime  0  1\n")
+
+            with open(f"{target}/etc/hostname", "w") as f:
+                f.write(host + "\n")
+            with open(f"{target}/etc/hosts", "w") as f:
+                f.write(f"127.0.0.1\tlocalhost\n127.0.1.1\t{host}\n::1\t\tlocalhost ip6-localhost ip6-loopback\n")
+
+            for p in [f"{target}/home/netbook/Desktop/install-netbookos.desktop", f"{target}/etc/skel/Desktop/install-netbookos.desktop"]:
+                if os.path.exists(p):
+                    os.remove(p)
+
+            self.log(f"[5/6] Установка загрузчика GRUB (BIOS) на {disk}...", 85, "Установка загрузчика GRUB...")
+            for d in ("dev", "dev/pts", "proc", "sys"):
+                os.makedirs(f"{target}/{d}", exist_ok=True)
+                run_cmd(["mount", "--bind", f"/{d}", f"{target}/{d}"])
+
+            if user != "netbook":
+                run_cmd(["chroot", target, "useradd", "-m", "-s", "/bin/bash", "-G", "sudo,audio,video,netdev,plugdev,cdrom,dip", user], check=False)
+                run_cmd(["chroot", target, "cp", "-a", "/etc/skel/.", f"/home/{user}/"], check=False)
+                run_cmd(["chroot", target, "chown", "-R", f"{user}:{user}", f"/home/{user}"], check=False)
+                with open(f"{target}/etc/lightdm/lightdm.conf.d/50-netbookos.conf", "w") as f:
+                    f.write(f"[Seat:*]\nautologin-user={user}\nautologin-user-timeout=0\nuser-session=xfce\ngreeter-session=lightdm-gtk-greeter\n")
+            subprocess.run(["chroot", target, "chpasswd"], input=f"{user}:{pwd}\nroot:{pwd}\n", text=True, check=True)
+
+            run_cmd(["chroot", target, "grub-install", "--target=i386-pc", "--recheck", disk])
+            run_cmd(["chroot", target, "update-grub"])
+
+            self.log("[6/6] Завершение и размонтирование...", 96, "Завершение...")
+            for d in ("dev/pts", "dev", "proc", "sys"):
+                subprocess.run(["umount", "-lf", f"{target}/{d}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["umount", "-lf", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            self.log("ГОТОВО! NetbookOS успешно установлена.", 100, "Установка завершена!")
+            self.after(0, self.show_done)
+        except Exception as exc:
+            self.log(f"ОШИБКА: {exc}", status="Ошибка установки")
+            for d in ("dev/pts", "dev", "proc", "sys"):
+                subprocess.run(["umount", "-lf", f"{target}/{d}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["umount", "-lf", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.after(0, lambda: messagebox.showerror("Ошибка установки", str(exc)))
+
+    def show_done(self):
+        btns = tk.Frame(self.container, bg=BG)
+        btns.pack(fill="x", pady=(8, 0))
+        tk.Label(btns, text="Извлеките USB-флешку и перезагрузите нетбук.", bg=BG, fg=ACCENT, font=("Noto Sans", 9, "bold")).pack(side="left")
+        tk.Button(btns, text="Перезагрузить", command=lambda: subprocess.run(["reboot"]), bg=ACCENT, fg=ACCENT_FG, font=("Noto Sans", 9, "bold"), relief="flat", padx=12, pady=4).pack(side="right")
+
+
+if __name__ == "__main__":
+    app = NetbookInstaller(start_repair=("--repair" in sys.argv))
+    app.mainloop()

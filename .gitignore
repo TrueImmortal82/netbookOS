@@ -1,0 +1,10 @@
+# Built ISO images (generate with ./build.ps1)
+out/
+*.iso
+*.img
+
+# Python & OS temporary files
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

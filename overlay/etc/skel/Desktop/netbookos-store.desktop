@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Магазин приложений
+Comment=Установка программ и .deb пакетов
+Exec=/usr/local/bin/netbookos-store
+Icon=system-software-install
+Terminal=false

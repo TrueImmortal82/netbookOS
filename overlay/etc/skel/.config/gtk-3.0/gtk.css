@@ -1,0 +1,40 @@
+/* NetbookOS unified Mint-green accents over Arc-Dark */
+#whiskermenu-button {
+    background-color: #35b97d;
+    color: #0b1f16;
+    font-weight: 600;
+    border-radius: 4px;
+    padding: 0 8px;
+    margin: 2px 4px 2px 2px;
+}
+
+#whiskermenu-button:hover,
+#whiskermenu-button:checked {
+    background-color: #2ea36e;
+    color: #07140e;
+}
+
+.xfce4-panel {
+    border-top: 1px solid #383e4a;
+}
+
+.xfce4-panel .tasklist button:checked {
+    border-bottom: 2px solid #35b97d;
+}
+
+/* Unified sleek Mint sliders (volume, brightness, media) */
+scale highlight,
+progressbar progress {
+    background-color: #35b97d;
+    border-color: #35b97d;
+}
+
+scale slider {
+    border-color: #35b97d;
+}
+
+#power-manager-plugin label {
+    font-size: 11px;
+    padding-left: 2px;
+    padding-right: 2px;
+}

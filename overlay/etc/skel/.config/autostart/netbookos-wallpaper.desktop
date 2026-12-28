@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=NetbookOS Wallpaper Apply
+Exec=/bin/sh -c 'sleep 1; for p in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep "last-image$"); do xfconf-query -c xfce4-desktop -p "$p" -s /usr/local/share/backgrounds/netbookos-wallpaper.png; done'
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

@@ -1,0 +1,4 @@
+# NetbookOS ZRAM configuration for 2 GB RAM Intel Atom / Eee PC
+ALGO=lz4
+PERCENT=75
+PRIORITY=100

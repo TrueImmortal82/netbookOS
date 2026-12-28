@@ -1,0 +1,57 @@
+# NetbookOS Plymouth Boot Splash Script
+Window.SetBackgroundTopColor(0.05, 0.08, 0.11);
+Window.SetBackgroundBottomColor(0.06, 0.14, 0.13);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+
+# Background image scaled to screen
+bg_img = Image("bg.png");
+bg_scaled = bg_img.Scale(screen_w, screen_h);
+bg_sprite = Sprite(bg_scaled);
+bg_sprite.SetPosition(0, 0, -100);
+
+# Centered NetbookOS emblem/logo
+logo_img = Image("logo.png");
+logo_sprite = Sprite(logo_img);
+logo_x = screen_w / 2 - logo_img.GetWidth() / 2;
+logo_y = screen_h / 2 - logo_img.GetHeight() / 2 - 24;
+logo_sprite.SetPosition(logo_x, logo_y, 10);
+
+# Progress bar track
+bar_bg_img = Image("bar_bg.png");
+bar_bg_sprite = Sprite(bar_bg_img);
+bar_x = screen_w / 2 - bar_bg_img.GetWidth() / 2;
+bar_y = logo_y + logo_img.GetHeight() + 26;
+bar_bg_sprite.SetPosition(bar_x, bar_y, 15);
+
+# Animated sliding mint glow bar
+bar_fg_img = Image("bar_fg.png");
+bar_fg_sprite = Sprite(bar_fg_img);
+bar_fg_sprite.SetPosition(bar_x, bar_y, 20);
+
+track_w = bar_bg_img.GetWidth();
+knob_w = bar_fg_img.GetWidth();
+tick = 0;
+
+fun refresh_callback() {
+    tick++;
+    # Smooth ping-pong / wave motion across track
+    phase = (tick % 90) / 90.0;
+    if (phase < 0.5) {
+        t = phase * 2.0;
+    } else {
+        t = (1.0 - phase) * 2.0;
+    }
+    # Ease in-out
+    ease = t * t * (3.0 - 2.0 * t);
+    pos_x = bar_x + ease * (track_w - knob_w);
+    bar_fg_sprite.SetPosition(pos_x, bar_y, 20);
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun message_callback(text) {
+    # Suppress noisy boot text for a clean visual splash
+}
+Plymouth.SetMessageFunction(message_callback);

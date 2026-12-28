@@ -1,0 +1,50 @@
+# X11 + Intel GMA / fallback graphics + touchpad drivers
+xorg
+xserver-xorg-video-intel
+xserver-xorg-video-vesa
+xserver-xorg-video-fbdev
+xserver-xorg-input-libinput
+libgl1-mesa-dri
+
+# Lightweight Mint-style XFCE 4 desktop
+xfce4-session
+xfce4-panel
+xfwm4
+xfdesktop4
+xfce4-settings
+xfce4-terminal
+xfce4-whiskermenu-plugin
+xfce4-power-manager
+xfce4-power-manager-plugins
+brightnessctl
+xfce4-pulseaudio-plugin
+xfce4-xkb-plugin
+xfce4-notifyd
+xfce4-screenshooter
+xfce4-taskmanager
+thunar
+thunar-archive-plugin
+thunar-volman
+gvfs
+gvfs-backends
+lxpolkit
+
+# Login manager (configured for fast auto-login in Live mode)
+lightdm
+lightdm-gtk-greeter
+
+# Tray network & audio
+network-manager-gnome
+pulseaudio
+pavucontrol
+alsa-utils
+
+# Mint-inspired theme, icons & crisp fonts (EN + RU)
+arc-theme
+papirus-icon-theme
+fonts-dejavu-core
+fonts-liberation
+fonts-noto-core
+xdg-user-dirs
+xdg-utils
+librsvg2-common
