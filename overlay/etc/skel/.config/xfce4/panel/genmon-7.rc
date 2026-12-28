@@ -1,0 +1,5 @@
+Command=/usr/local/bin/netbookos-battery
+UseLabel=0
+Text=
+UpdatePeriod=4000
+Font=Noto Sans Medium 9

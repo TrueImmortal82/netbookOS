@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""
+NetbookOS Crash-Proof Battery Indicator for xfce4-genmon-plugin (32-bit i386 safe).
+Reads /sys/class/power_supply directly — never segfaults on AC plug/unplug.
+"""
+import glob
+import os
+
+
+def read_file(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+bats = sorted(glob.glob("/sys/class/power_supply/BAT*"))
+if not bats:
+    print("<txt><span foreground='#94a3b8'>AC</span></txt>")
+    print("<tool>Питание от сети (батарея не обнаружена)</tool>")
+    raise SystemExit(0)
+
+bat = bats[0]
+cap_s = read_file(os.path.join(bat, "capacity"))
+status = read_file(os.path.join(bat, "status")) or "Unknown"
+
+try:
+    cap = max(0, min(100, int(cap_s)))
+except Exception:
+    cap = 0
+
+if status == "Charging":
+    color = "#35b97d"
+    icon = "⚡"
+    st_ru = "Заряжается"
+elif status == "Full":
+    color = "#35b97d"
+    icon = "⚡"
+    st_ru = "Полностью заряжена"
+else:
+    icon = "▮"
+    st_ru = "От батареи"
+    if cap <= 15:
+        color = "#e05d5d"
+    elif cap <= 30:
+        color = "#e5a93c"
+    else:
+        color = "#e2e8f0"
+
+print(f"<txt><span foreground='{color}' weight='600'> {icon} {cap}% </span></txt>")
+print(f"<txtclick>/usr/local/bin/netbookos-brightness</txtclick>")
+print(f"<tool>Батарея: {cap}% ({st_ru})\nКлик — яркость экрана</tool>")
