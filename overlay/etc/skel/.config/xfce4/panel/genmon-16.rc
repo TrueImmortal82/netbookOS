@@ -1,0 +1,5 @@
+Command=/usr/local/bin/netbookos-netspeed
+UseLabel=0
+Text=
+UpdatePeriod=2000
+Font=Noto Sans Medium 9

@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""
+NetbookOS Compact Network Speed Indicator for xfce4-genmon-plugin.
+Reads /sys/class/net/*/statistics directly (near-zero CPU, crash-proof).
+"""
+import glob
+import os
+import time
+
+STATE_FILE = f"/tmp/netbookos-netspeed-{os.getuid()}.state"
+
+
+def pick_iface():
+    best = ""
+    for path in sorted(glob.glob("/sys/class/net/*")):
+        name = os.path.basename(path)
+        if name == "lo" or name.startswith(("docker", "veth", "br-")):
+            continue
+        try:
+            state = open(f"{path}/operstate").read().strip()
+            if state == "up":
+                return name
+            if not best:
+                best = name
+        except Exception:
+            pass
+    return best
+
+
+def read_int(path):
+    try:
+        return int(open(path).read().strip())
+    except Exception:
+        return 0
+
+
+def fmt_rate(bps):
+    if bps < 1024:
+        return "0"
+    kb = bps / 1024.0
+    if kb < 1000:
+        return f"{int(round(kb))}K"
+    return f"{kb / 1024.0:.1f}M"
+
+
+iface = pick_iface()
+if not iface:
+    print("<txt><span foreground='#64748b'> — </span></txt>")
+    print("<tool>Сеть не подключена</tool>")
+    raise SystemExit(0)
+
+rx = read_int(f"/sys/class/net/{iface}/statistics/rx_bytes")
+tx = read_int(f"/sys/class/net/{iface}/statistics/tx_bytes")
+now = time.monotonic()
+
+rx_rate = 0.0
+tx_rate = 0.0
+try:
+    old_t, old_rx, old_tx, old_if = open(STATE_FILE).read().split()
+    dt = now - float(old_t)
+    if old_if == iface and 0.2 <= dt <= 30.0:
+        rx_rate = max(0.0, (rx - int(old_rx)) / dt)
+        tx_rate = max(0.0, (tx - int(old_tx)) / dt)
+except Exception:
+    pass
+
+try:
+    with open(STATE_FILE, "w") as f:
+        f.write(f"{now:.3f} {rx} {tx} {iface}\n")
+except Exception:
+    pass
+
+rx_s = fmt_rate(rx_rate)
+tx_s = fmt_rate(tx_rate)
+rx_col = "#35b97d" if rx_rate >= 2048 else "#64748b"
+tx_col = "#e2e8f0" if tx_rate >= 2048 else "#64748b"
+
+print(f"<txt><span foreground='{rx_col}'>↓{rx_s}</span> <span foreground='{tx_col}'>↑{tx_s}</span> </txt>")
+print("<txtclick>/usr/local/bin/netbookos-network</txtclick>")
+print(f"<tool>Интерфейс: {iface}\nПриём: {rx_s}/с (всего {rx/1048576:.1f} МБ)\nОтдача: {tx_s}/с (всего {tx/1048576:.1f} МБ)</tool>")
