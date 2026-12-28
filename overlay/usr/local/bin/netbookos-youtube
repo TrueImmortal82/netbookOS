@@ -1,15 +1,27 @@
 #!/usr/bin/env python3
 """
-NetbookOS YouTube Player — sleek native GTK3 UI (Arc-Dark + Mint accent) for 1024x600.
-Plays smooth H.264 video (144p/240p/360p/480p or Audio) via yt-dlp + mpv on 32-bit Intel Atom.
+NetbookOS YouTube Client v2 — full-featured, single-window native GTK3 YouTube app for Intel Atom.
+Features:
+  - Embedded mpv video player inside the app window (--wid) — no floating windows, auto-stops previous video
+  - Native playback controls via mpv JSON IPC (Play/Pause, -10s/+10s, Seek bar + time, Fullscreen, Quality switch)
+  - Async video thumbnails (120x68) via GdkPixbuf
+  - Tabs: Search, Favorites (★), Watch History (🕒) persisted in ~/.config/netbookos/
 """
 import json
+import os
+import socket
 import subprocess
 import threading
+import urllib.request
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GLib, Gtk, Pango
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
+
+CONFIG_DIR = os.path.expanduser("~/.config/netbookos")
+HIST_FILE = os.path.join(CONFIG_DIR, "yt-history.json")
+FAV_FILE = os.path.join(CONFIG_DIR, "yt-favorites.json")
+IPC_SOCK = f"/tmp/netbookos-mpv-{os.getuid()}.sock"
 
 QUALITY_FORMATS = [
     ("144p", "best[height<=144][ext=mp4]/bestvideo[height<=144]+bestaudio/best[height<=144]/worst"),
@@ -20,50 +32,75 @@ QUALITY_FORMATS = [
 ]
 
 CSS = b"""
-window { background-color: #1c222a; }
-.topbar { background-color: #232a34; border-bottom: 1px solid #323b48; padding: 10px 14px; }
+window { background-color: #181e26; }
+.topbar { background-color: #212832; border-bottom: 1px solid #303a47; padding: 8px 12px; }
 .brand { color: #35b97d; font-weight: 700; font-size: 14px; }
 .search-entry {
-    background-color: #171c23; color: #e5e9f0; border: 1px solid #384252;
-    border-radius: 6px; padding: 5px 10px; font-size: 12px;
+    background-color: #141920; color: #e5e9f0; border: 1px solid #384252;
+    border-radius: 6px; padding: 4px 10px; font-size: 12px;
 }
 .search-entry:focus { border-color: #35b97d; }
 .btn-primary {
     background-image: none; background-color: #35b97d; color: #0a1f15;
-    font-weight: 700; border: none; border-radius: 6px; padding: 5px 14px;
+    font-weight: 700; border: none; border-radius: 6px; padding: 4px 12px; font-size: 11px;
 }
 .btn-primary:hover { background-color: #2ea36e; }
-.qbar { background-color: #1f2630; border-bottom: 1px solid #2d3642; padding: 6px 14px; }
-.qbtn {
-    background-image: none; background-color: #28303c; color: #cbd5e1;
-    border: 1px solid #374151; border-radius: 14px; padding: 2px 11px; font-size: 11px;
+.btn-ghost {
+    background-image: none; background-color: #28303c; color: #e2e8f0;
+    border: 1px solid #374151; border-radius: 6px; padding: 4px 10px; font-size: 11px;
 }
-.qbtn:checked { background-color: #35b97d; color: #0a1f15; border-color: #35b97d; font-weight: 700; }
+.btn-ghost:hover { border-color: #35b97d; }
+.subbar { background-color: #1c232d; border-bottom: 1px solid #2b3440; padding: 5px 12px; }
+.pill {
+    background-image: none; background-color: #262e3a; color: #cbd5e1;
+    border: 1px solid #353f4d; border-radius: 13px; padding: 2px 10px; font-size: 11px;
+}
+.pill:checked { background-color: #35b97d; color: #0a1f15; border-color: #35b97d; font-weight: 700; }
 .video-row {
-    background-color: #242b35; border: 1px solid #303947; border-radius: 8px;
-    padding: 8px 12px; margin: 4px 12px;
+    background-color: #222934; border: 1px solid #2e3745; border-radius: 8px;
+    padding: 7px 10px; margin: 4px 10px;
 }
-.video-row:hover { border-color: #35b97d; background-color: #28313d; }
+.video-row:hover { border-color: #35b97d; background-color: #27303d; }
 .vtitle { color: #f1f5f9; font-weight: 600; font-size: 12px; }
 .vmeta { color: #94a3b8; font-size: 11px; }
-.statusbar { background-color: #232a34; border-top: 1px solid #323b48; color: #94a3b8; padding: 5px 14px; font-size: 11px; }
+.video-stage { background-color: #0b0e13; }
+.ctrlbar { background-color: #212832; border-top: 1px solid #303a47; padding: 6px 10px; }
+.time-lbl { color: #cbd5e1; font-family: monospace; font-size: 11px; }
+.statusbar { background-color: #1c232d; border-top: 1px solid #2b3440; color: #94a3b8; padding: 4px 12px; font-size: 11px; }
 .hint { color: #94a3b8; font-size: 12px; }
 """
 
 
 def fmt_dur(sec):
-    if not sec:
-        return "--:--"
+    if not sec or sec < 0:
+        return "0:00"
     sec = int(sec)
     m, s = divmod(sec, 60)
     h, m = divmod(m, 60)
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+def load_json(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def save_json(path, data):
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data[:50], f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
 class NetbookYouTube(Gtk.Window):
     def __init__(self):
         super().__init__(title="YouTube — NetbookOS")
-        self.set_default_size(760, 470)
+        self.set_default_size(880, 520)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("multimedia-video-player")
 
@@ -74,17 +111,29 @@ class NetbookYouTube(Gtk.Window):
         )
 
         self.quality = "240p"
+        self.active_tab = "search"
         self.q_buttons = {}
+        self.tab_buttons = {}
+        self.mpv_proc = None
+        self.current_video = None
+        self.is_paused = False
+        self.is_fullscreen = False
+        self.seeking = False
+        self.duration = 0.0
+        self.history = load_json(HIST_FILE)
+        self.favorites = load_json(FAV_FILE)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
 
-        # Top search bar
+        # Top bar (hidden in fullscreen)
+        self.top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         top.get_style_context().add_class("topbar")
+
         brand = Gtk.Label(label="▶  YouTube")
         brand.get_style_context().add_class("brand")
-        top.pack_start(brand, False, False, 4)
+        top.pack_start(brand, False, False, 2)
 
         self.entry = Gtk.SearchEntry()
         self.entry.set_placeholder_text("Поиск видео или ссылка https://youtu.be/...")
@@ -96,51 +145,195 @@ class NetbookYouTube(Gtk.Window):
         go_btn.get_style_context().add_class("btn-primary")
         go_btn.connect("clicked", lambda w: self.on_go())
         top.pack_start(go_btn, False, False, 0)
-        root.pack_start(top, False, False, 0)
+        self.top_box.pack_start(top, False, False, 0)
 
-        # Quality pill bar
-        qbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        qbar.get_style_context().add_class("qbar")
-        qlbl = Gtk.Label(label="Качество:")
-        qlbl.get_style_context().add_class("vmeta")
-        qbar.pack_start(qlbl, False, False, 2)
+        # Sub-bar: Tabs + Quality pills
+        sub = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        sub.get_style_context().add_class("subbar")
+
+        for tid, label in [("search", "🔍 Поиск"), ("favorites", "★ Избранное"), ("history", "🕒 История")]:
+            b = Gtk.ToggleButton(label=label)
+            b.get_style_context().add_class("pill")
+            b.set_active(tid == self.active_tab)
+            b.connect("toggled", self.on_tab_toggle, tid)
+            self.tab_buttons[tid] = b
+            sub.pack_start(b, False, False, 0)
+
+        sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        sub.pack_start(sep, False, False, 4)
 
         for name, _ in QUALITY_FORMATS:
             btn = Gtk.ToggleButton(label=name)
-            btn.get_style_context().add_class("qbtn")
+            btn.get_style_context().add_class("pill")
             btn.set_active(name == self.quality)
             btn.connect("toggled", self.on_quality_toggle, name)
             self.q_buttons[name] = btn
-            qbar.pack_start(btn, False, False, 0)
+            sub.pack_start(btn, False, False, 0)
 
         self.spinner = Gtk.Spinner()
-        qbar.pack_end(self.spinner, False, False, 4)
-        root.pack_start(qbar, False, False, 0)
+        sub.pack_end(self.spinner, False, False, 4)
+        self.top_box.pack_start(sub, False, False, 0)
+        root.pack_start(self.top_box, False, False, 0)
 
-        # Scrollable results list
+        # Main stack: Browse page vs Embedded Player page
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        root.pack_start(self.stack, True, True, 0)
+
+        # Page 1: Browse list
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.list_box.set_margin_top(6)
         self.list_box.set_margin_bottom(6)
         scroll.add(self.list_box)
-        root.pack_start(scroll, True, True, 0)
+        self.stack.add_named(scroll, "browse")
 
-        self.show_hint(
-            "Введите запрос или вставьте ссылку на YouTube.\n"
-            "Для Intel Atom лучше всего подходят 144p, 240p и 360p.\n"
-            "В плеере MPV: F — полный экран, Пробел — пауза, ← / → — перемотка."
-        )
+        # Page 2: Embedded Player
+        player_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
+        self.video_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.video_hdr.get_style_context().add_class("subbar")
+        back_btn = Gtk.Button(label="← Назад")
+        back_btn.get_style_context().add_class("btn-ghost")
+        back_btn.connect("clicked", lambda w: self.back_to_list())
+        self.video_hdr.pack_start(back_btn, False, False, 0)
+
+        self.now_playing_lbl = Gtk.Label(label="")
+        self.now_playing_lbl.set_xalign(0)
+        self.now_playing_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self.now_playing_lbl.get_style_context().add_class("vtitle")
+        self.video_hdr.pack_start(self.now_playing_lbl, True, True, 4)
+
+        self.fav_btn = Gtk.Button(label="☆ В избранное")
+        self.fav_btn.get_style_context().add_class("btn-ghost")
+        self.fav_btn.connect("clicked", lambda w: self.toggle_favorite())
+        self.video_hdr.pack_end(self.fav_btn, False, False, 0)
+        player_page.pack_start(self.video_hdr, False, False, 0)
+
+        # Embedded X11 video container for mpv --wid
+        self.video_area = Gtk.DrawingArea()
+        self.video_area.get_style_context().add_class("video-stage")
+        self.video_area.set_hexpand(True)
+        self.video_area.set_vexpand(True)
+        self.video_area.set_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.video_area.connect("button-press-event", self.on_video_click)
+        player_page.pack_start(self.video_area, True, True, 0)
+
+        # Player controls bar
+        ctrl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ctrl.get_style_context().add_class("ctrlbar")
+
+        self.play_btn = Gtk.Button(label="⏸")
+        self.play_btn.get_style_context().add_class("btn-primary")
+        self.play_btn.connect("clicked", lambda w: self.toggle_pause())
+        ctrl.pack_start(self.play_btn, False, False, 0)
+
+        rew_btn = Gtk.Button(label="-10с")
+        rew_btn.get_style_context().add_class("btn-ghost")
+        rew_btn.connect("clicked", lambda w: self.mpv_cmd(["seek", -10, "relative"]))
+        ctrl.pack_start(rew_btn, False, False, 0)
+
+        fwd_btn = Gtk.Button(label="+10с")
+        fwd_btn.get_style_context().add_class("btn-ghost")
+        fwd_btn.connect("clicked", lambda w: self.mpv_cmd(["seek", 10, "relative"]))
+        ctrl.pack_start(fwd_btn, False, False, 0)
+
+        self.seek_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.seek_scale.set_draw_value(False)
+        self.seek_scale.connect("button-press-event", lambda w, e: setattr(self, "seeking", True) or False)
+        self.seek_scale.connect("button-release-event", self.on_seek_release)
+        ctrl.pack_start(self.seek_scale, True, True, 4)
+
+        self.time_lbl = Gtk.Label(label="0:00 / 0:00")
+        self.time_lbl.get_style_context().add_class("time-lbl")
+        ctrl.pack_start(self.time_lbl, False, False, 4)
+
+        fs_btn = Gtk.Button(label="⛶")
+        fs_btn.set_tooltip_text("Полный экран (F / Esc)")
+        fs_btn.get_style_context().add_class("btn-ghost")
+        fs_btn.connect("clicked", lambda w: self.toggle_fullscreen())
+        ctrl.pack_end(fs_btn, False, False, 0)
+
+        player_page.pack_end(ctrl, False, False, 0)
+        self.stack.add_named(player_page, "player")
 
         # Status bar
-        self.status = Gtk.Label(label="Готово  •  Режим 240p (оптимально для Atom)")
+        self.status = Gtk.Label(label="Готово  •  Встроенный плеер (240p для Atom)")
         self.status.set_xalign(0)
         self.status.get_style_context().add_class("statusbar")
         root.pack_end(self.status, False, False, 0)
 
-        self.connect("destroy", Gtk.main_quit)
+        self.connect("key-press-event", self.on_key_press)
+        self.connect("destroy", self.on_destroy)
+        self.show_hint(
+            "Введите запрос или вставьте ссылку на YouTube.\n"
+            "Видео откроется прямо внутри этого окна — без лишних окон.\n"
+            "Клавиши: Пробел — пауза, ← / → — перемотка, F — полный экран, Esc — выход."
+        )
         self.show_all()
+        self.stack.set_visible_child_name("browse")
         self.entry.grab_focus()
+        GLib.timeout_add(1000, self.poll_mpv)
+
+    def on_key_press(self, widget, event):
+        if self.stack.get_visible_child_name() != "player":
+            return False
+        if self.entry.has_focus():
+            return False
+        kv = event.keyval
+        if kv == Gdk.KEY_space:
+            self.toggle_pause()
+            return True
+        if kv in (Gdk.KEY_f, Gdk.KEY_F):
+            self.toggle_fullscreen()
+            return True
+        if kv == Gdk.KEY_Escape and self.is_fullscreen:
+            self.toggle_fullscreen()
+            return True
+        if kv == Gdk.KEY_Left:
+            self.mpv_cmd(["seek", -10, "relative"])
+            return True
+        if kv == Gdk.KEY_Right:
+            self.mpv_cmd(["seek", 10, "relative"])
+            return True
+        return False
+
+    def on_video_click(self, widget, event):
+        if event.type == Gdk.EventType._2BUTTON_PRESS:
+            self.toggle_fullscreen()
+        elif event.button == 1:
+            self.toggle_pause()
+        return True
+
+    def toggle_fullscreen(self):
+        self.is_fullscreen = not self.is_fullscreen
+        if self.is_fullscreen:
+            self.top_box.hide()
+            self.video_hdr.hide()
+            self.status.hide()
+            self.fullscreen()
+        else:
+            self.unfullscreen()
+            self.top_box.show()
+            self.video_hdr.show()
+            self.status.show()
+
+    def on_tab_toggle(self, widget, tid):
+        if widget.get_active():
+            self.active_tab = tid
+            for k, b in self.tab_buttons.items():
+                if k != tid and b.get_active():
+                    b.set_active(False)
+            self.stack.set_visible_child_name("browse")
+            if tid == "favorites":
+                self._render_results(self.favorites, empty_msg="В избранном пока пусто. Нажмите «☆ В избранное» при просмотре видео.")
+            elif tid == "history":
+                self._render_results(self.history, empty_msg="История просмотров пуста.")
+            else:
+                self.entry.grab_focus()
+        elif self.active_tab == tid:
+            widget.set_active(True)
 
     def on_quality_toggle(self, widget, name):
         if widget.get_active():
@@ -148,7 +341,9 @@ class NetbookYouTube(Gtk.Window):
             for k, b in self.q_buttons.items():
                 if k != name and b.get_active():
                     b.set_active(False)
-            self.status.set_text(f"Выбрано качество: {name}")
+            self.status.set_text(f"Качество: {name}")
+            if self.stack.get_visible_child_name() == "player" and self.current_video:
+                self.play_video(self.current_video)
         elif self.quality == name:
             widget.set_active(True)
 
@@ -170,8 +365,9 @@ class NetbookYouTube(Gtk.Window):
         if not q:
             return
         if q.startswith(("http://", "https://")):
-            self.play_url(q, q)
+            self.play_video({"id": q, "title": q, "channel": "Ссылка", "duration": 0, "url": q, "thumb": ""})
             return
+        self.stack.set_visible_child_name("browse")
         self.status.set_text(f"Поиск «{q}» на YouTube...")
         self.spinner.start()
         self.show_hint("Идёт поиск...")
@@ -186,8 +382,23 @@ class NetbookYouTube(Gtk.Window):
             if r.returncode != 0:
                 GLib.idle_add(self._on_error, r.stderr.strip() or "Ошибка yt-dlp")
                 return
-            entries = json.loads(r.stdout).get("entries", [])
-            GLib.idle_add(self._render_results, entries)
+            raw_entries = json.loads(r.stdout).get("entries", [])
+            items = []
+            for it in raw_entries:
+                vid = it.get("id") or ""
+                url = it.get("url") or (f"https://www.youtube.com/watch?v={vid}" if vid else "")
+                if not url.startswith("http"):
+                    url = f"https://www.youtube.com/watch?v={url}"
+                thumb = f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg" if vid else ""
+                items.append({
+                    "id": vid or url,
+                    "title": it.get("title") or "Без названия",
+                    "channel": it.get("channel") or it.get("uploader") or "",
+                    "duration": it.get("duration") or 0,
+                    "url": url,
+                    "thumb": thumb,
+                })
+            GLib.idle_add(self._render_results, items)
         except Exception as exc:
             GLib.idle_add(self._on_error, str(exc))
 
@@ -196,32 +407,49 @@ class NetbookYouTube(Gtk.Window):
         self.status.set_text("Ошибка поиска (проверьте интернет).")
         self.show_hint(f"Не удалось выполнить поиск:\n{msg[:260]}")
 
-    def _render_results(self, entries):
+    def _load_thumb_async(self, url, img_widget):
+        if not url:
+            return
+        def worker():
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=6) as resp:
+                    data = resp.read(200_000)
+                loader = GdkPixbuf.PixbufLoader()
+                loader.write(data)
+                loader.close()
+                pb = loader.get_pixbuf()
+                if pb:
+                    scaled = pb.scale_simple(112, 63, GdkPixbuf.InterpType.BILINEAR)
+                    GLib.idle_add(img_widget.set_from_pixbuf, scaled)
+            except Exception:
+                pass
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _render_results(self, items, empty_msg="Ничего не найдено."):
         self.spinner.stop()
         self.clear_list()
-        if not entries:
-            self.show_hint("Ничего не найдено.")
-            self.status.set_text("Ничего не найдено.")
+        if not items:
+            self.show_hint(empty_msg)
+            self.status.set_text(empty_msg)
             return
-        for item in entries:
-            title = item.get("title") or "Без названия"
-            chan = item.get("channel") or item.get("uploader") or ""
-            dur = fmt_dur(item.get("duration"))
-            vid = item.get("id") or ""
-            url = item.get("url") or (f"https://www.youtube.com/watch?v={vid}" if vid else "")
-            if not url.startswith("http"):
-                url = f"https://www.youtube.com/watch?v={url}"
-
+        for item in items:
             card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
             card.get_style_context().add_class("video-row")
 
-            info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            t_lbl = Gtk.Label(label=title)
+            thumb_img = Gtk.Image.new_from_icon_name("video-x-generic", Gtk.IconSize.DIALOG)
+            thumb_img.set_size_request(112, 63)
+            card.pack_start(thumb_img, False, False, 0)
+            self._load_thumb_async(item.get("thumb", ""), thumb_img)
+
+            info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            info.set_valign(Gtk.Align.CENTER)
+            t_lbl = Gtk.Label(label=item["title"])
             t_lbl.set_xalign(0)
             t_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             t_lbl.get_style_context().add_class("vtitle")
 
-            m_lbl = Gtk.Label(label=f"{chan}  •  {dur}")
+            m_lbl = Gtk.Label(label=f"{item.get('channel', '')}  •  {fmt_dur(item.get('duration'))}")
             m_lbl.set_xalign(0)
             m_lbl.get_style_context().add_class("vmeta")
 
@@ -232,30 +460,141 @@ class NetbookYouTube(Gtk.Window):
             play_btn = Gtk.Button(label="▶ Смотреть")
             play_btn.get_style_context().add_class("btn-primary")
             play_btn.set_valign(Gtk.Align.CENTER)
-            play_btn.connect("clicked", lambda w, u=url, t=title: self.play_url(u, t))
+            play_btn.connect("clicked", lambda w, it=item: self.play_video(it))
             card.pack_end(play_btn, False, False, 0)
 
             self.list_box.pack_start(card, False, False, 0)
 
         self.list_box.show_all()
-        self.status.set_text(f"Найдено видео: {len(entries)}  •  Качество: {self.quality}")
+        self.status.set_text(f"Видео в списке: {len(items)}  •  Качество: {self.quality}")
 
-    def play_url(self, url, title):
+    def stop_mpv(self):
+        if self.mpv_proc and self.mpv_proc.poll() is None:
+            try:
+                self.mpv_proc.terminate()
+                self.mpv_proc.wait(timeout=1.5)
+            except Exception:
+                try:
+                    self.mpv_proc.kill()
+                except Exception:
+                    pass
+        self.mpv_proc = None
+        if os.path.exists(IPC_SOCK):
+            try:
+                os.remove(IPC_SOCK)
+            except Exception:
+                pass
+
+    def back_to_list(self):
+        if self.is_fullscreen:
+            self.toggle_fullscreen()
+        self.stop_mpv()
+        self.stack.set_visible_child_name("browse")
+        self.status.set_text("Воспроизведение остановлено.")
+
+    def update_fav_btn(self):
+        if not self.current_video:
+            return
+        in_fav = any(x["id"] == self.current_video["id"] for x in self.favorites)
+        self.fav_btn.set_label("★ В избранном" if in_fav else "☆ В избранное")
+
+    def toggle_favorite(self):
+        if not self.current_video:
+            return
+        vid = self.current_video["id"]
+        if any(x["id"] == vid for x in self.favorites):
+            self.favorites = [x for x in self.favorites if x["id"] != vid]
+        else:
+            self.favorites.insert(0, self.current_video)
+        save_json(FAV_FILE, self.favorites)
+        self.update_fav_btn()
+
+    def play_video(self, item):
+        self.stop_mpv()
+        self.current_video = item
+        self.is_paused = False
+        self.duration = float(item.get("duration") or 0)
+        self.play_btn.set_label("⏸")
+        self.now_playing_lbl.set_text(item["title"])
+        self.update_fav_btn()
+
+        # Save to watch history
+        self.history = [x for x in self.history if x["id"] != item["id"]]
+        self.history.insert(0, item)
+        save_json(HIST_FILE, self.history)
+
+        self.stack.set_visible_child_name("player")
+        self.video_area.realize()
+        while Gtk.events_pending():
+            Gtk.main_iteration()
+
+        xid = self.video_area.get_window().get_xid()
         fmt = dict(QUALITY_FORMATS)[self.quality]
-        self.status.set_text(f"Запуск в MPV ({self.quality}): {title[:55]}")
+        self.status.set_text(f"Загрузка ({self.quality}): {item['title'][:60]}...")
+
         cmd = [
             "mpv",
+            f"--wid={xid}",
+            f"--input-ipc-server={IPC_SOCK}",
             f"--ytdl-format={fmt}",
             "--ytdl-raw-options=no-check-certificates=",
             "--cache=yes",
             "--demuxer-max-bytes=24M",
             "--framedrop=vo",
             "--vo=x11",
+            "--osc=no",
+            "--no-input-default-bindings",
         ]
         if self.quality == "Звук":
-            cmd.extend(["--no-video", "--force-window=yes"])
-        cmd.append(url)
-        subprocess.Popen(cmd)
+            cmd.append("--no-video")
+        cmd.append(item["url"])
+        self.mpv_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def mpv_cmd(self, command):
+        if not os.path.exists(IPC_SOCK):
+            return None
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.25)
+                s.connect(IPC_SOCK)
+                s.sendall((json.dumps({"command": command}) + "\n").encode())
+                data = s.recv(4096).decode(errors="ignore").splitlines()
+                if data:
+                    return json.loads(data[0])
+        except Exception:
+            return None
+        return None
+
+    def toggle_pause(self):
+        self.is_paused = not self.is_paused
+        self.mpv_cmd(["set_property", "pause", self.is_paused])
+        self.play_btn.set_label("▶" if self.is_paused else "⏸")
+
+    def on_seek_release(self, widget, event):
+        self.seeking = False
+        if self.duration > 0:
+            target = (self.seek_scale.get_value() / 100.0) * self.duration
+            self.mpv_cmd(["seek", target, "absolute"])
+        return False
+
+    def poll_mpv(self):
+        if self.mpv_proc and self.mpv_proc.poll() is None and self.stack.get_visible_child_name() == "player":
+            r_pos = self.mpv_cmd(["get_property", "time-pos"])
+            r_dur = self.mpv_cmd(["get_property", "duration"])
+            if r_dur and r_dur.get("data"):
+                self.duration = float(r_dur["data"])
+            if r_pos and r_pos.get("data") is not None:
+                pos = float(r_pos["data"])
+                self.time_lbl.set_text(f"{fmt_dur(pos)} / {fmt_dur(self.duration)}")
+                if not self.seeking and self.duration > 0:
+                    self.seek_scale.set_value(min(100.0, (pos / self.duration) * 100.0))
+                if self.current_video:
+                    self.status.set_text(f"Играет ({self.quality}): {self.current_video['title'][:65]}")
+        return True
+
+    def on_destroy(self, widget):
+        self.stop_mpv()
+        Gtk.main_quit()
 
 
 if __name__ == "__main__":
