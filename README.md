@@ -64,6 +64,13 @@
 
 Готовый гибридный ISO появится в `out/netbookos-0.1-eeepc-i386.iso`. Его можно скопировать на флешку с **Ventoy** или записать через **Rufus (MBR / BIOS)**. Логин/пароль Live-сессии: `netbook` / `netbook` (вход автоматический).
 
+### Режим восстановления без потери данных
+
+Если система перестала загружаться, сломался GRUB или вы хотите обновить установленную NetbookOS до новой сборки **без форматирования диска**:
+1. Загрузитесь с флешки и выберите пункт **«4. NetbookOS Recovery (Keep Data)»** (или откройте ярлык *«Установить NetbookOS»* → переключатель **«Восстановление (сохранить данные)»**).
+2. Выберите установленный раздел `ext4` (например, `/dev/sda1`) и нажмите **«Восстановить систему»**.
+3. Установщик проверит файловую систему (`e2fsck`), переустановит системные файлы, ядро и починит загрузчик **GRUB**, при этом **полностью сохранит** `/home` (все файлы и настройки), учётные записи, `fstab` и сохранённые сети Wi-Fi.
+
 ---
 
 <a id="english"></a>
@@ -111,6 +118,13 @@ Classic netbooks like the **Asus Eee PC** still have great keyboards, compact fo
 ```
 
 Copy `out/netbookos-0.1-eeepc-i386.iso` onto a **Ventoy** USB drive or flash with **Rufus (MBR / BIOS)**. Live session auto-logs in as `netbook` (password: `netbook`).
+
+### Data-Preserving Recovery Mode
+
+If your installed system fails to boot, GRUB gets damaged, or you want to refresh NetbookOS to a newer build **without wiping your data**:
+1. Boot from the USB drive and select **4. NetbookOS Recovery (Keep Data)** (or launch *Install NetbookOS* and switch to **Recovery (keep data)**).
+2. Select your installed `ext4` partition (e.g., `/dev/sda1`) and click **Restore System**.
+3. NetbookOS runs `e2fsck`, refreshes system files & kernel, and repairs **GRUB** while **fully preserving** `/home` (all personal files & app settings), user accounts, `fstab`, and saved Wi-Fi networks.
 
 ---
 
