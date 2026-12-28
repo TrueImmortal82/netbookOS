@@ -3,6 +3,6 @@ Type=Application
 Name=Сеть и SSH (Wi-Fi / IP)
 Comment=Доступные сети Wi-Fi, IP-адрес и SSH-сервер
 Exec=/usr/local/bin/netbookos-network
-Icon=network-wireless-symbolic
+Icon=/usr/local/share/icons/netbookos-network.svg
 Terminal=false
 Categories=Network;Settings;

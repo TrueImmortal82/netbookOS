@@ -2,5 +2,5 @@
 Type=Application
 Name=Сеть и SSH
 Exec=/usr/local/bin/netbookos-network
-Icon=network-wireless-symbolic
+Icon=/usr/local/share/icons/netbookos-network.svg
 Terminal=false

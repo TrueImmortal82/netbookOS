@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-NetbookOS Network & SSH Center — sleek native GTK3 UI (100% Russian) for 1024x600.
-Shows IPv4/IPv6 addresses, built-in SSH server status/toggle + ready command, and Available Wi-Fi Networks.
+NetbookOS Network & SSH Popover — sleek borderless native GTK3 tray popover (100% Russian).
+Anchored cleanly above the bottom-right panel, matching Arc-Dark + Mint (#35b97d) system style.
 """
 import getpass
 import subprocess
@@ -12,26 +12,28 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 CSS = b"""
-window { background-color: #1c222a; }
-.topbar { background-color: #232a34; border-bottom: 1px solid #323b48; padding: 10px 14px; }
-.brand { color: #35b97d; font-weight: 700; font-size: 13px; }
-.card { background-color: #242b35; border: 1px solid #303947; border-radius: 8px; padding: 10px 12px; margin: 6px 12px; }
-.sec-title { color: #94a3b8; font-weight: 700; font-size: 11px; }
-.ip-val { color: #f1f5f9; font-family: monospace; font-weight: 700; font-size: 13px; }
-.ssh-cmd { color: #6ee7b7; font-family: monospace; font-size: 12px; }
-.wifi-row { background-color: #242b35; border: 1px solid #303947; border-radius: 7px; padding: 7px 10px; margin: 3px 12px; }
-.wifi-row:hover { border-color: #35b97d; }
+window { background-color: #232a34; border: 1px solid #3a4454; border-radius: 10px; }
+.hdr { padding: 10px 14px 6px 14px; border-bottom: 1px solid #303a47; }
+.brand { color: #35b97d; font-weight: 700; font-size: 12px; }
+.card { background-color: #1c222a; border: 1px solid #2e3745; border-radius: 8px; padding: 8px 10px; margin: 8px 10px 4px 10px; }
+.sec-title { color: #94a3b8; font-weight: 700; font-size: 10px; letter-spacing: 0.5px; }
+.ip-val { color: #f1f5f9; font-family: monospace; font-weight: 700; font-size: 12px; }
+.ssh-cmd { color: #6ee7b7; font-family: monospace; font-size: 11px; }
+.wifi-row { background-color: #1c222a; border: 1px solid #2e3745; border-radius: 7px; padding: 6px 10px; margin: 3px 10px; }
+.wifi-row:hover { border-color: #35b97d; background-color: #262f3b; }
 .wname { color: #f1f5f9; font-weight: 600; font-size: 12px; }
-.wmeta { color: #94a3b8; font-size: 11px; }
+.wmeta { color: #94a3b8; font-size: 10px; }
 .btn-primary {
     background-image: none; background-color: #35b97d; color: #0a1f15;
-    font-weight: 700; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11px;
+    font-weight: 700; border: none; border-radius: 6px; padding: 3px 10px; font-size: 11px;
 }
+.btn-primary:hover { background-color: #2ea36e; }
 .btn-ghost {
     background-image: none; background-color: #2b3441; color: #e2e8f0;
-    border: 1px solid #3a4556; border-radius: 6px; padding: 4px 10px; font-size: 11px;
+    border: 1px solid #3a4556; border-radius: 6px; padding: 3px 8px; font-size: 11px;
 }
-.statusbar { background-color: #232a34; border-top: 1px solid #323b48; color: #94a3b8; padding: 5px 12px; font-size: 11px; }
+.btn-ghost:hover { border-color: #35b97d; }
+.statusbar { color: #94a3b8; padding: 5px 12px 8px 12px; font-size: 10px; border-top: 1px solid #303a47; }
 """
 
 
@@ -51,12 +53,15 @@ def ssh_active():
     return rc == 0
 
 
-class NetbookNetwork(Gtk.Window):
+class NetbookNetworkPopover(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Сеть и SSH — NetbookOS")
-        self.set_default_size(460, 480)
-        self.set_position(Gtk.WindowPosition.CENTER)
-        self.set_icon_name("network-wireless")
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.set_title("Сеть и SSH")
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_default_size(370, 410)
 
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS)
@@ -64,27 +69,37 @@ class NetbookNetwork(Gtk.Window):
             Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
+        self.in_dialog = False
+        self.cur_ssh_cmd = ""
+        self.updating_switch = False
+
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
 
         # Header
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        top.get_style_context().add_class("topbar")
-        lbl = Gtk.Label(label="📶  Сеть и SSH")
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hdr.get_style_context().add_class("hdr")
+        lbl = Gtk.Label(label="Сеть и SSH")
         lbl.get_style_context().add_class("brand")
-        top.pack_start(lbl, False, False, 0)
+        hdr.pack_start(lbl, False, False, 0)
 
-        ref_btn = Gtk.Button(label="Обновить")
+        close_btn = Gtk.Button(label="×")
+        close_btn.get_style_context().add_class("btn-ghost")
+        close_btn.connect("clicked", lambda w: self.destroy())
+        hdr.pack_end(close_btn, False, False, 0)
+
+        ref_btn = Gtk.Button(label="↻")
+        ref_btn.set_tooltip_text("Обновить сети")
         ref_btn.get_style_context().add_class("btn-ghost")
         ref_btn.connect("clicked", lambda w: self.refresh_all())
-        top.pack_end(ref_btn, False, False, 0)
-        root.pack_start(top, False, False, 0)
+        hdr.pack_end(ref_btn, False, False, 0)
+        root.pack_start(hdr, False, False, 0)
 
         # IP & SSH card
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         card.get_style_context().add_class("card")
 
-        ip_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ip_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.ip_lbl = Gtk.Label(label="IP: ...")
         self.ip_lbl.set_xalign(0)
         self.ip_lbl.set_selectable(True)
@@ -97,7 +112,7 @@ class NetbookNetwork(Gtk.Window):
         ip_row.pack_end(copy_btn, False, False, 0)
         card.pack_start(ip_row, False, False, 0)
 
-        ssh_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ssh_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.ssh_lbl = Gtk.Label(label="SSH: ...")
         self.ssh_lbl.set_xalign(0)
         self.ssh_lbl.set_selectable(True)
@@ -109,14 +124,13 @@ class NetbookNetwork(Gtk.Window):
         self.ssh_switch.connect("state-set", self.on_ssh_toggle)
         ssh_row.pack_end(self.ssh_switch, False, False, 0)
         card.pack_start(ssh_row, False, False, 0)
-
         root.pack_start(card, False, False, 0)
 
-        # Section title: Available Networks (Russian!)
+        # Section title
         sec = Gtk.Label(label="ДОСТУПНЫЕ СЕТИ WI-FI")
         sec.set_xalign(0)
-        sec.set_margin_start(14)
-        sec.set_margin_top(4)
+        sec.set_margin_start(12)
+        sec.set_margin_top(6)
         sec.set_margin_bottom(2)
         sec.get_style_context().add_class("sec-title")
         root.pack_start(sec, False, False, 0)
@@ -128,16 +142,26 @@ class NetbookNetwork(Gtk.Window):
         scroll.add(self.wifi_box)
         root.pack_start(scroll, True, True, 0)
 
-        self.status = Gtk.Label(label="Загрузка...")
+        self.status = Gtk.Label(label="Сканирование...")
         self.status.set_xalign(0)
         self.status.get_style_context().add_class("statusbar")
         root.pack_end(self.status, False, False, 0)
 
-        self.cur_ssh_cmd = ""
-        self.updating_switch = False
+        self.connect("key-press-event", lambda w, e: self.destroy() if e.keyval == Gdk.KEY_Escape else None)
+        self.connect("focus-out-event", self.on_focus_out)
         self.connect("destroy", Gtk.main_quit)
+
+        display = Gdk.Display.get_default()
+        mon = display.get_primary_monitor() or display.get_monitor(0)
+        geom = mon.get_geometry()
+        self.move(geom.x + geom.width - 382, geom.y + geom.height - 446)
         self.show_all()
         self.refresh_all()
+
+    def on_focus_out(self, widget, event):
+        if not self.in_dialog:
+            GLib.timeout_add(120, lambda: (self.destroy() if (not self.in_dialog and not self.is_active()) else None) or False)
+        return False
 
     def copy_ssh(self):
         if self.cur_ssh_cmd:
@@ -148,8 +172,7 @@ class NetbookNetwork(Gtk.Window):
     def on_ssh_toggle(self, switch, state):
         if self.updating_switch:
             return False
-        action = "start" if state else "stop"
-        run_out(["sudo", "systemctl", action, "ssh"])
+        run_out(["sudo", "systemctl", "start" if state else "stop", "ssh"])
         self.update_info()
         return False
 
@@ -162,13 +185,13 @@ class NetbookNetwork(Gtk.Window):
         self.updating_switch = False
 
         ip_show = ip4 if ip4 != "Нет IPv4" else ip6
-        self.ip_lbl.set_text(f"IP: {ip4}" + (f"  |  IPv6: {ip6[:22]}…" if ip6 != "—" and ip4 == "Нет IPv4" else ""))
+        self.ip_lbl.set_text(f"IP: {ip4}")
         if active:
             self.cur_ssh_cmd = f"ssh {user}@{ip_show}"
-            self.ssh_lbl.set_text(f"SSH включён:  {self.cur_ssh_cmd}")
+            self.ssh_lbl.set_text(self.cur_ssh_cmd)
         else:
             self.cur_ssh_cmd = ip_show
-            self.ssh_lbl.set_text("SSH-сервер выключен")
+            self.ssh_lbl.set_text("SSH выключен")
 
     def refresh_all(self):
         self.update_info()
@@ -178,8 +201,7 @@ class NetbookNetwork(Gtk.Window):
     def _scan_wifi(self):
         run_out(["nmcli", "dev", "wifi", "rescan"])
         _, out = run_out(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"])
-        nets = []
-        seen = set()
+        nets, seen = [], set()
         for line in out.splitlines():
             parts = line.split(":")
             if len(parts) < 4:
@@ -199,22 +221,21 @@ class NetbookNetwork(Gtk.Window):
             self.wifi_box.remove(ch)
         if not nets:
             lbl = Gtk.Label(label="Сети Wi-Fi не найдены.")
-            lbl.set_margin_top(30)
+            lbl.set_margin_top(24)
             lbl.get_style_context().add_class("wmeta")
             self.wifi_box.pack_start(lbl, False, False, 0)
             self.wifi_box.show_all()
-            self.status.set_text("Сети Wi-Fi не найдены.")
+            self.status.set_text("Сети не найдены")
             return
         for in_use, ssid, sig, sec in nets:
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             row.get_style_context().add_class("wifi-row")
 
             info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-            title = f"✓ {ssid}  (подключено)" if in_use else ssid
-            t = Gtk.Label(label=title)
+            t = Gtk.Label(label=(f"✓ {ssid}" if in_use else ssid))
             t.set_xalign(0)
             t.get_style_context().add_class("wname")
-            m = Gtk.Label(label=f"Сигнал: {sig}%  •  {sec}")
+            m = Gtk.Label(label=f"Сигнал {sig}%  •  {sec}")
             m.set_xalign(0)
             m.get_style_context().add_class("wmeta")
             info.pack_start(t, False, False, 0)
@@ -235,22 +256,24 @@ class NetbookNetwork(Gtk.Window):
     def connect_wifi(self, ssid, sec):
         pwd = ""
         if sec != "Открытая":
-            dlg = Gtk.Dialog(title=f"Пароль для {ssid}", parent=self, flags=0)
+            self.in_dialog = True
+            dlg = Gtk.Dialog(title=f"Пароль: {ssid}", parent=self, flags=0)
             dlg.add_buttons("Отмена", Gtk.ResponseType.CANCEL, "Подключить", Gtk.ResponseType.OK)
             box = dlg.get_content_area()
             box.set_margin_top(10); box.set_margin_bottom(10)
             box.set_margin_start(12); box.set_margin_end(12)
             ent = Gtk.Entry()
             ent.set_visibility(False)
-            ent.set_placeholder_text("Введите пароль Wi-Fi...")
+            ent.set_placeholder_text("Пароль Wi-Fi...")
             ent.connect("activate", lambda w: dlg.response(Gtk.ResponseType.OK))
             box.add(ent)
             dlg.show_all()
-            if dlg.run() != Gtk.ResponseType.OK:
-                dlg.destroy()
-                return
+            resp = dlg.run()
             pwd = ent.get_text()
             dlg.destroy()
+            self.in_dialog = False
+            if resp != Gtk.ResponseType.OK:
+                return
 
         self.status.set_text(f"Подключение к {ssid}...")
         def worker():
@@ -263,12 +286,12 @@ class NetbookNetwork(Gtk.Window):
 
     def _after_connect(self, ok, ssid, out):
         if ok:
-            self.status.set_text(f"Подключено к {ssid}!")
+            self.status.set_text(f"Подключено к {ssid}")
             self.refresh_all()
         else:
-            self.status.set_text(f"Ошибка подключения: {out[:80]}")
+            self.status.set_text(f"Ошибка: {out[:65]}")
 
 
 if __name__ == "__main__":
-    NetbookNetwork()
+    NetbookNetworkPopover()
     Gtk.main()
