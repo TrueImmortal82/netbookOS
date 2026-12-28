@@ -27,6 +27,7 @@ thunar-archive-plugin
 thunar-volman
 gvfs
 gvfs-backends
+libglib2.0-bin
 lxpolkit
 
 # Login manager (configured for fast auto-login in Live mode)

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=NetbookOS Trust Desktop Launchers
+Exec=/bin/sh -c 'sleep 1; for f in "$HOME"/Desktop/*.desktop; do [ -f "$f" ] || continue; chmod +x "$f"; gio set -t string "$f" metadata::xfce-exe-checksum "$(sha256sum "$f" | awk "{print \$1}")" 2>/dev/null || true; done'
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true
