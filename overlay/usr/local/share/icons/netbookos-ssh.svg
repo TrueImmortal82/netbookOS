@@ -1,6 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
-  <rect x="3" y="15" width="3" height="5" rx="1" fill="#e2e8f0"/>
-  <rect x="8" y="12" width="3" height="8" rx="1" fill="#e2e8f0"/>
-  <rect x="13" y="8" width="3" height="12" rx="1" fill="#35b97d"/>
-  <rect x="18" y="4" width="3" height="16" rx="1" fill="#35b97d"/>
+  <!-- Center antenna mast & dot -->
+  <line x1="12" y1="11.5" x2="12" y2="21.5" stroke="#e2e8f0" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="12" cy="10" r="2.2" fill="#35b97d"/>
+  <!-- Inner radio waves -->
+  <path d="M8.4 6.5A5 5 0 0 0 8.4 13.5" stroke="#35b97d" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M15.6 6.5A5 5 0 0 1 15.6 13.5" stroke="#35b97d" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Outer radio waves -->
+  <path d="M5.4 3.8A9 9 0 0 0 5.4 16.2" stroke="#e2e8f0" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M18.6 3.8A9 9 0 0 1 18.6 16.2" stroke="#e2e8f0" stroke-width="1.8" stroke-linecap="round"/>
 </svg>
