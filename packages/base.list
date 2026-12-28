@@ -18,6 +18,7 @@ acpi
 rfkill
 network-manager
 isc-dhcp-client
+openssh-server
 wpasupplicant
 wireless-tools
 iproute2

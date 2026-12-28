@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Сеть и SSH (Wi-Fi / IP)
+Comment=Доступные сети Wi-Fi, IP-адрес и SSH-сервер
+Exec=/usr/local/bin/netbookos-network
+Icon=network-wireless-symbolic
+Terminal=false
+Categories=Network;Settings;

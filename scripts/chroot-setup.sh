@@ -69,7 +69,7 @@ EOF
 
 echo "[NetbookOS] Applying filesystem overlay..."
 cp -a "$WORK/overlay/." /
-chmod +x /usr/local/bin/netbookos-info /usr/local/bin/netbookos-install /usr/local/bin/netbookos-store /usr/local/bin/netbookos-brightness /usr/local/bin/netbookos-youtube /usr/local/bin/netbookos-lite-web
+chmod +x /usr/local/bin/netbookos-info /usr/local/bin/netbookos-install /usr/local/bin/netbookos-store /usr/local/bin/netbookos-brightness /usr/local/bin/netbookos-youtube /usr/local/bin/netbookos-lite-web /usr/local/bin/netbookos-network
 chmod +x /etc/skel/Desktop/*.desktop || true
 
 echo "[NetbookOS] Installing latest yt-dlp..."
@@ -92,6 +92,7 @@ chmod 440 "/etc/sudoers.d/90-${LIVE_USER}"
 
 echo "[NetbookOS] Enabling services..."
 systemctl enable NetworkManager.service || true
+systemctl enable ssh.service || true
 systemctl enable lightdm.service || true
 systemctl enable acpid.service || true
 systemctl enable zramswap.service || true

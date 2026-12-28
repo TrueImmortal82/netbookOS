@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Сеть и SSH
+Exec=/usr/local/bin/netbookos-network
+Icon=network-wireless-symbolic
+Terminal=false
