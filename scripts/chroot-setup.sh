@@ -69,7 +69,7 @@ EOF
 
 echo "[NetbookOS] Applying filesystem overlay..."
 cp -a "$WORK/overlay/." /
-chmod +x /usr/local/bin/netbookos-info /usr/local/bin/netbookos-install /usr/local/bin/netbookos-store /usr/local/bin/netbookos-brightness /usr/local/bin/netbookos-youtube
+chmod +x /usr/local/bin/netbookos-info /usr/local/bin/netbookos-install /usr/local/bin/netbookos-store /usr/local/bin/netbookos-brightness /usr/local/bin/netbookos-youtube /usr/local/bin/netbookos-lite-web
 chmod +x /etc/skel/Desktop/*.desktop || true
 
 echo "[NetbookOS] Installing latest yt-dlp..."

@@ -1,4 +1,4 @@
-favorites=netbookos-store.desktop,netbookos-youtube.desktop,xfce4-terminal-emulator.desktop,thunar.desktop,firefox-esr.desktop,libreoffice-writer.desktop,geany.desktop,xfce-settings-manager.desktop
+favorites=netbookos-lite-web.desktop,firefox-esr.desktop,netbookos-youtube.desktop,netbookos-store.desktop,xfce4-terminal-emulator.desktop,thunar.desktop,libreoffice-writer.desktop,xfce-settings-manager.desktop
 recent=
 button-title= Меню
 button-icon=/usr/local/share/icons/netbookos-menu.svg

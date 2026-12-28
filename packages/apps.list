@@ -25,6 +25,8 @@ synaptic
 
 # Web, media & utilities
 firefox-esr
+webext-ublock-origin-firefox
+netsurf-gtk
 mpv
 ffmpeg
 audacious

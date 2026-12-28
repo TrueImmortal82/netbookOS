@@ -26,11 +26,9 @@
 | :---: | :---: |
 | ![Asus Eee PC Desktop](docs/screenshots/eeepc-desktop-wifi.jpg) | ![Asus Eee PC Boot](docs/screenshots/eeepc-boot.jpg) |
 
-**Встроенная коллекция обоев `1024×600`:**
+**Встроенные фотореалистичные обои `1024×600` (Misty Emerald Aurora):**
 
-| Aurora (по умолчанию) | Sunset | Emerald Hills | Midnight Horizon |
-| :---: | :---: | :---: | :---: |
-| ![Aurora](overlay/usr/local/share/backgrounds/netbookos-wallpaper.png) | ![Sunset](overlay/usr/local/share/backgrounds/netbookos-sunset.png) | ![Hills](overlay/usr/local/share/backgrounds/netbookos-hills.png) | ![Horizon](overlay/usr/local/share/backgrounds/netbookos-horizon.png) |
+![NetbookOS Forest Aurora](overlay/usr/local/share/backgrounds/netbookos-wallpaper.png)
 
 ### Что внутри NetbookOS
 
@@ -46,7 +44,7 @@
   * **Установщик + Режим восстановления (`netbookos-install`)** — чистая установка на SSD/HDD (MBR + `ext4` + GRUB BIOS) и **режим восстановления без потери данных** (чинит ОС, ядро и GRUB, сохраняя `/home`, настройки и Wi-Fi).
   * **Магазин приложений (`netbookos-store`)** + **Synaptic** + **GDebi** (установка `.deb` двойным кликом, как `.exe` в Windows).
   * **YouTube Плеер (`netbookos-youtube`)** — поиск и плавный просмотр в `144p / 240p / 360p / 480p / Звук` через свежий `yt-dlp` + `mpv`.
-* **Софт для работы**: **LibreOffice** (Writer, Calc, Impress на русском), **Firefox ESR** (1 контент-процесс, H.264), **Geany**, **Neovim**, **tmux**, **git**, **Python 3**, **mpv**, **Audacious**, **Thunar**, **GParted**.
+* **Софт для работы и быстрого веба**: **Lite Браузер (`netsurf-gtk` + локальный упроститель страниц без JS/рекламы, ~20 МБ ОЗУ)**, **Firefox ESR + `uBlock Origin`** (1 процесс, H.264, без веб-шрифтов и WebGL), **системный AdBlock в `/etc/hosts` (86 000+ доменов)**, **LibreOffice** (Writer, Calc, Impress на русском), **Geany**, **Neovim**, **tmux**, **git**, **Python 3**, **mpv**, **Audacious**, **Thunar**, **GParted**.
 * **Ускорение под Intel Atom**: `mitigations=off`, **ZRAM 75% (`lz4`)**, `earlyoom`, `fstrim.timer` для SSD, отключены анимации GTK, композитор и тяжёлые фоновые таймеры.
 
 ### Сборка образа (Windows + WSL2 Ubuntu)
@@ -102,7 +100,7 @@ Classic netbooks like the **Asus Eee PC** still have great keyboards, compact fo
   * **Installer & Recovery Mode (`netbookos-install`)** — clean MBR/`ext4`/GRUB BIOS install plus **Data-Preserving Recovery Mode** (repairs OS, kernel, and GRUB without touching `/home`, settings, or saved Wi-Fi networks).
   * **NetbookOS Store (`netbookos-store`)** + **Synaptic** + **GDebi** (double-click `.deb` package installation, just like `.exe` on Windows).
   * **NetbookOS YouTube Player (`netbookos-youtube`)** — built-in search and smooth `144p / 240p / 360p / 480p / Audio` playback via latest `yt-dlp` + `mpv`.
-* **Atom Performance Tuning**: `mitigations=off`, **ZRAM 75% (`lz4`)**, `earlyoom`, `fstrim.timer` for SSDs, single-process H.264-tuned **Firefox ESR**, disabled GTK animations, compositor, and heavy background timers.
+* **Atom Performance & Fast Web Tuning**: `mitigations=off`, **ZRAM 75% (`lz4`)**, `earlyoom`, `fstrim.timer`, **system-wide `/etc/hosts` AdBlock (86k+ domains)**, **Firefox ESR + `uBlock Origin`** (1-process, H.264, no webfonts/WebGL), and **NetbookOS Lite Web (`netsurf-gtk` + local JS/ad-stripping reader proxy, ~20 MB RAM)**.
 
 ### Building from Source (Windows + WSL2 Ubuntu)
 

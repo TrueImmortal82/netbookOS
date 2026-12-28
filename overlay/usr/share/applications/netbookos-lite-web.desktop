@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lite Браузер (Быстрый)
+Comment=Сверхлёгкий браузер без рекламы и JS (NetSurf + упроститель)
+Exec=/usr/local/bin/netbookos-lite-web
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
