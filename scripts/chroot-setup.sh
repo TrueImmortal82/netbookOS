@@ -72,6 +72,9 @@ cp -a "$WORK/overlay/." /
 chmod +x /usr/local/bin/netbookos-info /usr/local/bin/netbookos-install /usr/local/bin/netbookos-store /usr/local/bin/netbookos-brightness /usr/local/bin/netbookos-youtube
 chmod +x /etc/skel/Desktop/*.desktop || true
 
+echo "[NetbookOS] Installing latest yt-dlp..."
+curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp || true
+
 echo "[NetbookOS] Creating user '${LIVE_USER}'..."
 if ! id -u "${LIVE_USER}" >/dev/null 2>&1; then
   useradd -m -s /bin/bash -G sudo,audio,video,netdev,plugdev,cdrom,dip "${LIVE_USER}"
